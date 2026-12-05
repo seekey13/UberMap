@@ -629,6 +629,24 @@ key(DIK.esc, true);
 check(ui.gp_act == 'b', 'Escape should still take the slot off minus');
 key(DIK.esc, false);
 
+-- The brackets are LB and RB: a zone map's tabs, and the client's anywhere
+-- else -- the world map included, so they are not wiped out of the game's
+-- own buffer for nothing.
+check(gp.KEY[0x1A] == 'lb' and gp.KEY[0x1B] == 'rb', 'the brackets should be LB and RB');
+reset();
+ui.is_open[1], ui.gp_active = true, true;
+check(not key(0x1A, true), '[ should be the client\'s on the world map');
+check(state({ 0x1A })[0x1A] ~= nil, '[ should reach the game on the world map');
+ui.zone = { };
+check(key(0x1B, true), '] should be taken on a zone map');
+check(ui.gp_act == 'rb', ('] should hold a tab step, holds %s'):format(tostring(ui.gp_act)));
+check(state({ 0x1B })[0x1B] == nil, '] should stay out of the game while held');
+check(key(0x1B, false), 'the ] release should follow its press');
+-- Typed into the search box, a bracket is a character.
+reset();
+ui.is_open[1], ui.gp_active, ui.zone, ui.kb_typing = true, true, { }, true;
+check(not key(0x1A, true), '[ should be the search box\'s while it has the caret');
+
 -- An empty widget reads no key at all: it is off screen, and the list the
 -- arrows would walk is not there.
 reset();

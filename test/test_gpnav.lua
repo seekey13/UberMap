@@ -124,4 +124,44 @@ for _, time in ipairs({ 'present', 'past' }) do
     end
 end
 
-print(('gpnav OK: %d markers reachable'):format(checked));
+-- A zone map's markers, walked by gpnav.pick.  It answers in panel rows rather
+-- than list slots, since the row is what the panel and the marker share.
+local marks = {
+    { index = 4, x = 0,   y = 0 },
+    { index = 7, x = 100, y = 0 },
+    { index = 2, x = 0,   y = 100 },
+};
+assert(gp.pick(marks, 4, 'right') == 7);
+assert(gp.pick(marks, 4, 'down') == 2);
+assert(gp.pick(marks, 4, 'left') == 4, 'nothing that way keeps the row lit');
+-- A row with no marker here -- on another sheet, or none lit yet -- lands on
+-- the marker nearest the middle of the view.
+assert(gp.pick(marks, nil, 'up', 90, 10) == 7);
+assert(gp.pick(marks, 99, 'up', 0, 90) == 2);
+assert(gp.pick({ }, nil, 'up', 0, 0) == nil);
+
+-- And every marker on every pilot sheet can be reached, the fanned ones
+-- included: rows sharing a grid cell are spread round a ring, and it is the
+-- spread position the D-pad steps between.
+local G  = assert(loadfile('lib/zonegrid.lua'))();
+local ZM = assert(loadfile('lib/zonemaps.lua'))();
+local WARPS = assert(loadfile('lib/warps.lua'))();
+local zmarks = 0;
+for label, e in pairs(ZM.zones) do
+    local sheets = G.sheets(e, ZM.grid);
+    local rows = G.panel(e, sheets, WARPS[label]);
+    for si = 1, #sheets do
+        local list = { };
+        for _, m in ipairs(G.layout(e, sheets, rows, si)) do
+            -- 1000 screen pixels across, markers fanned 20 apart.
+            local fx, fy = G.fan(m.fan_i, m.fan_n, 20);
+            m.x, m.y, m.label = m.u * 1000 + fx, m.v * 1000 + fy, m.row.label;
+            table.insert(list, m);
+        end
+        reachable(list);
+        zmarks = zmarks + #list;
+    end
+end
+assert(zmarks > 0);
+
+print(('gpnav OK: %d markers reachable, %d on zone maps'):format(checked, zmarks));

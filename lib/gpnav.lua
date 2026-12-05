@@ -137,6 +137,26 @@ function M.row(row, n, act)
 end
 
 --[[
+* A D-pad press on a zone map, which walks the warp markers drawn on it rather
+* than the panel's rows.  'marks' are the markers as zonegrid.layout gives
+* them, with x, y filled in where each is drawn -- fanned apart, so markers
+* sharing one spot can still be stepped between -- and 'row' is the panel row
+* lit now.  Answers the row the press leaves lit: the next marker that way,
+* the same row when nothing lies that way, or the marker nearest (cx, cy) when
+* the lit row has no marker on this sheet to step from.
+--]]
+function M.pick(marks, row, dir, cx, cy)
+    for i, m in ipairs(marks) do
+        if (m.index == row) then
+            local j = M.step(marks, i, dir);
+            return (j ~= nil) and marks[j].index or row;
+        end
+    end
+    local j = M.nearest(marks, cx, cy);
+    return (j ~= nil) and marks[j].index or nil;
+end
+
+--[[
 * ---------------------------------------------------------------------------
 * The dispatch: who a press belongs to.
 * ---------------------------------------------------------------------------
@@ -159,6 +179,9 @@ end
 -- Keyed by the XInput button index Ashita's xinput_button event delivers, so
 -- one lookup answers both questions the handler has: whether the button is
 -- read at all, and which action it is.
+--
+-- LB and RB step a zone map's tabs, and are read only while one is on screen:
+-- see M.tabs.  The widget never reads them.
 M.GP = {
     [0]  = 'up',
     [1]  = 'down',
@@ -166,10 +189,23 @@ M.GP = {
     [3]  = 'right',
     -- Select / Back.  XINPUT_GAMEPAD_BACK, bit 5.
     [5]  = 'time',
+    -- The shoulders.  XINPUT_GAMEPAD_LEFT_SHOULDER and RIGHT_SHOULDER, bits 8
+    -- and 9.
+    [8]  = 'lb',
+    [9]  = 'rb',
     [12] = 'a',
     [13] = 'b',
     [15] = 'y',
 };
+
+--[[
+* Whether 'act' is a tab step the map has no use for right now.  LB and RB, and
+* their keys, mean something only on a zone map; on the world map they stay the
+* client's rather than being swallowed for nothing.
+--]]
+function M.tabs(ui, act)
+    return (act == 'lb' or act == 'rb') and ui.zone == nil;
+end
 
 --[[
 * The keyboard's half of the same controls: the arrows are the D-pad, Enter is
@@ -202,6 +238,8 @@ M.KEY = {
     -- Both minuses.  The past/present switch, and only while the pad or the
     -- keys are already driving; see M.press.
     [0x0C] = 'time',  [0x4A] = 'time',
+    -- The brackets are LB and RB: a zone map's tabs, and only on one.
+    [0x1A] = 'lb',    [0x1B] = 'rb',
 };
 
 
@@ -403,7 +441,7 @@ function M.press(ui, act, down, h)
     -- hand made the press, and 'y' is the name that half of it already answers
     -- to.  At the top of the map it steps nothing and is dropped, exactly as
     -- the pad's Y is there.
-    if (not ui.is_open[1] or act == 'u') then
+    if (not ui.is_open[1] or act == 'u' or M.tabs(ui, act)) then
         return false;
     end
     if (act == 'f') then act = 'y'; end
@@ -505,8 +543,9 @@ function M.pad(ui, index, state, h)
         local n = h.fw_count();
         -- Left and right stay the client's: the widget is a single column, and
         -- taking them would leave no way to work the menu behind it short of
-        -- dismissing it.
-        if (act == 'left' or act == 'right' or n == 0) then
+        -- dismissing it.  The shoulders too, which only a zone map reads.
+        if (act == 'left' or act == 'right' or act == 'lb' or act == 'rb'
+            or n == 0) then
             return false;
         end
         ui.pad_held[index] = true;
@@ -546,7 +585,8 @@ function M.pad(ui, index, state, h)
     -- being drawn -- a frame that returns out early has nothing to act on the
     -- press.  Held for the draw rather than acted on here: the zooms need the
     -- viewport size, and only the draw knows that.
-    if (not ui.is_open[1] or ui.zoom == nil or not ui.gp_ready) then
+    if (not ui.is_open[1] or ui.zoom == nil or not ui.gp_ready
+        or M.tabs(ui, act)) then
         return false;
     end
     ui.pad_held[index] = true;
