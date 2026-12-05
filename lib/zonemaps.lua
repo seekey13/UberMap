@@ -15,8 +15,8 @@
 *            maw stands in.  Only sheets a warp lands on are listed.
 *
 * Files are assets/zones/<zone>_<map>.png unless a sheet names its own 'file'.
-* The pilot art is the Remapster pack (github.com/AkadenTK/remapster_maps),
-* CC BY-SA 4.0 -- see assets/zones/NOTICE.md.  'grid' is where the 15x15 grid
+* The art is the Remapster pack (github.com/AkadenTK/remapster_maps), reduced
+* to 256 colours, CC BY-SA 4.0 -- see assets/zones/NOTICE.md.  'grid' is where the 15x15 grid
 * sits on the art, as fractions of the image, and only needs setting for art
 * that does not keep the in-game map's layout.
 --]]
@@ -53,5 +53,111 @@ return {
             { map = 1, name = 'North' },
             { map = 2, name = 'South' },
         } },
+
+        -- Every other point Remapster draws a map for.  A zone the game splits
+        -- into several maps lists only the ones its warps are on, picked by the
+        -- Home Point crystal, Survival Guide or portal drawn at each row's grid
+        -- reference.  Pso'Xja's Home Point has no grid reference and the
+        -- Delkfutt Tower point spans two zones, so both keep their warp list.
+        -- Adoulin's areas, Ra'Kaznar and the two Delkfutt towers have no point
+        -- of their own on the world map, so they have no entry.
+        ["Aht Urhgan Whitegate"] = { id = 50, sheets = { { map = 0 } } },
+        ["Al'Taieu"] = { id = 33, sheets = { { map = 0 } } },
+        ["Alzadaal Undersea Ruins"] = { id = 72, sheets = { { map = 5 } } },
+        -- The Survival Guide is on the first map, Ilrusi Atoll's portal on the
+        -- game's map 10, which the art titles Map #2.
+        ["Arrapago Reef"] = { id = 54, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 10, name = 'Map 2' },
+        } },
+        ["Attohwa Chasm"] = { id = 7, sheets = { { map = 0 } } },
+        ["Aydeewa Subterrane"] = { id = 68, sheets = { { map = 2 } } },
+        ["Bastok Markets"] = { id = 235, sheets = { { map = 0 } } },
+        ["Bastok Markets [S]"] = { id = 87, sheets = { { map = 0 } } },
+        ["Bastok Mines"] = { id = 234, sheets = { { map = 0 } } },
+        ["Batallia Downs"] = { id = 105, sheets = { { map = 0 } } },
+        ["Batallia Downs [S]"] = { id = 84, sheets = { { map = 0 } } },
+        ["Beadeaux"] = { id = 147, sheets = { { map = 1 } } },
+        ["Beaucedine Glacier"] = { id = 111, sheets = { { map = 0 } } },
+        ["Behemoth's Dominion"] = { id = 127, sheets = { { map = 0 } } },
+        ["Bhaflau Thickets"] = { id = 52, sheets = { { map = 2 } } },
+        ["Bibiki Bay"] = { id = 4, sheets = { { map = 1 } } },
+        ["Bostaunieux Oubliette"] = { id = 167, sheets = { { map = 16 } } },
+        ["Buburimu Peninsula"] = { id = 118, sheets = { { map = 0 } } },
+        ["Castle Oztroja"] = { id = 151, sheets = { { map = 1 } } },
+        ["Castle Zvahl Baileys"] = { id = 161, sheets = { { map = 1 } } },
+        ["Castle Zvahl Keep"] = { id = 162, sheets = { { map = 4 } } },
+        ["Crawlers' Nest"] = { id = 197, sheets = { { map = 15 } } },
+        ["Dangruf Wadi"] = { id = 191, sheets = { { map = 0 } } },
+        ["Davoi"] = { id = 149, sheets = { { map = 0 } } },
+        ["East Ronfaure"] = { id = 101, sheets = { { map = 0 } } },
+        ["East Ronfaure [S]"] = { id = 81, sheets = { { map = 0 } } },
+        ["East Sarutabaruta"] = { id = 116, sheets = { { map = 0 } } },
+        ["Fort Ghelsba"] = { id = 141, sheets = { { map = 0 } } },
+        ["Garlaige Citadel"] = { id = 200, sheets = { { map = 1 } } },
+        ["Giddeus"] = { id = 145, sheets = { { map = 1 } } },
+        ["Gusgen Mines"] = { id = 196, sheets = { { map = 1 } } },
+        ["Gustav Tunnel"] = { id = 212, sheets = { { map = 1 } } },
+        ["Inner Horutoto Ruins"] = { id = 192, sheets = { { map = 1 } } },
+        ["Jugner Forest"] = { id = 104, sheets = { { map = 0 } } },
+        ["Korroloka Tunnel"] = { id = 173, sheets = { { map = 2 } } },
+        ["Kuftal Tunnel"] = { id = 174, sheets = { { map = 1 } } },
+        ["Lower Jeuno"] = { id = 245, sheets = { { map = 0 } } },
+        ["Lufaise Meadows"] = { id = 24, sheets = { { map = 0 } } },
+        ["Mamook"] = { id = 65, sheets = { { map = 1 } } },
+        ["Maze of Shakhrami"] = { id = 198, sheets = { { map = 15 } } },
+        ["Meriphataud Mountains"] = { id = 119, sheets = { { map = 0 } } },
+        ["Metalworks"] = { id = 237, sheets = { { map = 0 } } },
+        ["Mhaura"] = { id = 249, sheets = { { map = 0 } } },
+        ["Misareaux Coast"] = { id = 25, sheets = { { map = 0 } } },
+        ["Mount Zhayolm"] = { id = 61, sheets = { { map = 0 } } },
+        ["Nashmau"] = { id = 53, sheets = { { map = 0 } } },
+        ["Norg"] = { id = 252, sheets = { { map = 0 } } },
+        ["North Gustaberg"] = { id = 106, sheets = { { map = 0 } } },
+        ["Northern San d'Oria"] = { id = 231, sheets = { { map = 0 } } },
+        ["Palborough Mines"] = { id = 143, sheets = { { map = 3 } } },
+        ["Pashhow Marshlands"] = { id = 109, sheets = { { map = 0 } } },
+        ["Port Bastok"] = { id = 236, sheets = { { map = 0 } } },
+        ["Port Jeuno"] = { id = 246, sheets = { { map = 0 } } },
+        ["Port San d'Oria"] = { id = 232, sheets = { { map = 0 } } },
+        ["Port Windurst"] = { id = 240, sheets = { { map = 0 } } },
+        ["Qufim Island"] = { id = 126, sheets = { { map = 0 } } },
+        ["Riverne - Site A01"] = { id = 30, sheets = { { map = 0 } } },
+        ["Riverne - Site B01"] = { id = 29, sheets = { { map = 0 } } },
+        ["Rolanberry Fields"] = { id = 110, sheets = { { map = 0 } } },
+        ["Rolanberry Fields [S]"] = { id = 91, sheets = { { map = 0 } } },
+        ["Ru'Aun Gardens"] = { id = 130, sheets = { { map = 0 } } },
+        ["Ru'Lude Gardens"] = { id = 243, sheets = { { map = 0 } } },
+        ["Sauromugue Champaign"] = { id = 120, sheets = { { map = 0 } } },
+        ["Sea Serpent Grotto"] = { id = 176, sheets = { { map = 1 } } },
+        ["Selbina"] = { id = 248, sheets = { { map = 0 } } },
+        ["South Gustaberg"] = { id = 107, sheets = { { map = 0 } } },
+        ["Southern San d'Oria"] = { id = 230, sheets = { { map = 0 } } },
+        ["Southern San d'Oria [S]"] = { id = 80, sheets = { { map = 0 } } },
+        -- Home Point #3 is on the first map, #1 and the Survival Guide on the
+        -- second, #2 on the third.
+        ["Tavnazian Safehold"] = { id = 26, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 2, name = 'Map 2' },
+            { map = 3, name = 'Map 3' },
+        } },
+        ["Temple of Uggalepih"] = { id = 159, sheets = { { map = 1 } } },
+        ["The Boyahda Tree"] = { id = 153, sheets = { { map = 2 } } },
+        ["The Eldieme Necropolis"] = { id = 195, sheets = { { map = 15 } } },
+        ["The Eldieme Necropolis [S]"] = { id = 175, sheets = { { map = 1 } } },
+        ["The Sanctuary of Zi'Tah"] = { id = 121, sheets = { { map = 0 } } },
+        ["Uleguerand Range"] = { id = 5, sheets = { { map = 0 } } },
+        ["Upper Jeuno"] = { id = 244, sheets = { { map = 0 } } },
+        ["Valkurm Dunes"] = { id = 103, sheets = { { map = 0 } } },
+        ["Wajaom Woodlands"] = { id = 51, sheets = { { map = 0 } } },
+        ["West Ronfaure"] = { id = 100, sheets = { { map = 0 } } },
+        ["West Sarutabaruta"] = { id = 115, sheets = { { map = 0 } } },
+        ["Windurst Walls"] = { id = 239, sheets = { { map = 0 } } },
+        ["Windurst Woods"] = { id = 241, sheets = { { map = 0 } } },
+        ["Xarcabard"] = { id = 112, sheets = { { map = 0 } } },
+        ["Yhoator Jungle"] = { id = 124, sheets = { { map = 0 } } },
+        ["Yughott Grotto"] = { id = 142, sheets = { { map = 2 } } },
+        ["Yuhtunga Jungle"] = { id = 123, sheets = { { map = 0 } } },
+        ["Zeruhn Mines"] = { id = 172, sheets = { { map = 0 } } },
     },
 };

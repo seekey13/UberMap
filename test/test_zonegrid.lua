@@ -297,7 +297,31 @@ assert(sheet_of('North Windurst Waters', 'Home Point #3') == '238_2');
 assert(sheet_of('South Windurst Waters', 'Home Point #1 (E)') == '238_1');
 assert(sheet_of('Konschtat Highlands', 'Conflux #4') == '15_0');
 assert(sheet_of('Konschtat Highlands', 'Unity Concord') == '108_0');
+-- And the multi-map zones past the pilot, each picked by the numbered crystal
+-- or icon drawn at the row's grid reference.
+assert(sheet_of('Tavnazian Safehold', 'Home Point #1') == '26_2');
+assert(sheet_of('Tavnazian Safehold', 'Home Point #2') == '26_3');
+assert(sheet_of('Tavnazian Safehold', 'Home Point #3') == '26_1');
+assert(sheet_of('Tavnazian Safehold', 'Survival Guide') == '26_2');
+assert(sheet_of('Arrapago Reef', 'Survival Guide') == '54_1');
+assert(sheet_of('Arrapago Reef', 'Ilrusi Atoll Staging Point') == '54_10');
+assert(sheet_of('Castle Zvahl Keep', 'Home Point #1') == '162_4');
+
+-- The art ships with the addon now, so a sheet listed with no file behind it
+-- is a mistake, not a zone still waiting for art: it would drop its tab and
+-- strand its rows under "Not on these maps".
+local files = 0;
+for label, e in pairs(ZM.zones) do
+    for _, s in ipairs(G.sheets(e, ZM.grid)) do
+        local path = ('assets/%s/%s'):format(ZM.dir, s.file);
+        local f = io.open(path, 'rb');
+        assert(f, ('zonemaps: %q sheet %s has no art at %s'):format(label, s.key, path));
+        assert(f:read(8) == '\137PNG\r\n\26\n', ('%s is not a PNG'):format(path));
+        f:close();
+        files = files + 1;
+    end
+end
 assert(G.open_sheet(ZM.zones['South Windurst Waters'],
                     G.sheets(ZM.zones['South Windurst Waters'])) == 2);
 
-print(('test_zonegrid: ok (%d grid references, %d zone map entries)'):format(refs, entries));
+print(('test_zonegrid: ok (%d grid references, %d zone map entries, %d sheets of art)'):format(refs, entries, files));

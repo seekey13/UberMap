@@ -70,8 +70,8 @@ return {
         { type = 'runic', label = 'Nyzul Isle Staging Point', pos = '(J-8)', zone = 'Nyzul Isle' },
     },
     ["Arrapago Reef"] = {
-        { type = 'guide', label = 'Survival Guide',             pos = '(H-11)' },
-        { type = 'runic', label = 'Ilrusi Atoll Staging Point', pos = '(G-5)', zone = 'Ilrusi Atoll' },
+        { type = 'guide', label = 'Survival Guide',             pos = '(H-11)', map = 1 },
+        { type = 'runic', label = 'Ilrusi Atoll Staging Point', pos = '(G-5)', zone = 'Ilrusi Atoll', map = 10 },
     },
     ["Attohwa Chasm"] = {
         { type = 'home', label = 'Home Point #1', pos = '(G-6)' },
@@ -508,10 +508,12 @@ return {
         { type = 'conflux', label = 'Conflux #8', pos = '(J-5)',  zid = 45 },
     },
     ["Tavnazian Safehold"] = {
-        { type = 'home',  label = 'Home Point #1',  pos = '(I-6)' },
-        { type = 'home',  label = 'Home Point #2',  pos = '(H-8)' },
-        { type = 'home',  label = 'Home Point #3',  pos = '(J-7)' },
-        { type = 'guide', label = 'Survival Guide', pos = '(H-6)' },
+        -- Three maps: #3 is on the first, #1 and the Survival Guide on the
+        -- second, #2 on the third.
+        { type = 'home',  label = 'Home Point #1',  pos = '(I-6)', map = 2 },
+        { type = 'home',  label = 'Home Point #2',  pos = '(H-8)', map = 3 },
+        { type = 'home',  label = 'Home Point #3',  pos = '(J-7)', map = 1 },
+        { type = 'guide', label = 'Survival Guide', pos = '(H-6)', map = 2 },
     },
     ["Temple of Uggalepih"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(F-6)' },
