@@ -56,6 +56,7 @@ return {
         { file = "Point_0.png", x = 1208, y = 2046, label = "South Gustaberg", border = false, size = POINT_SIZE, group = "Gustaberg", time = "present" },
         { file = "Point_0.png", x = 1272, y = 1971, label = "Zeruhn Mines", border = false, size = POINT_SIZE, group = "Gustaberg", time = "present" },
         { file = "Point_0.png", x = 1434, y = 1707, label = "Palborough Mines", border = false, size = POINT_SIZE, group = "Gustaberg", time = "present" },
+        { file = "Point_0.png", x =  700, y = 2195, label = "Korroloka Tunnel", border = false, size = POINT_SIZE, group = "Gustaberg", time = "present" },
         { file = "Point_0.png", x = 1591, y = 1295, label = "Rolanberry Fields", border = false, size = POINT_SIZE, group = "Derfland", time = "present" },
         { file = "Point_0.png", x = 1669, y = 1307, label = "Crawlers' Nest", border = false, size = POINT_SIZE, group = "Derfland", time = "present" },
         { file = "Point_0.png", x = 1418, y = 1501, label = "Qulun Dome", border = false, size = POINT_SIZE, group = "Derfland", time = "present" },
