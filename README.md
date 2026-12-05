@@ -26,7 +26,7 @@ The **Past**/**Present** switch at the head of the toolbar swaps between the two
 
 ## Warp list
 
-Left-click a zone point — for a panel of that zone's destinations. Clicking a row sends a Uberwarp command and closes the panel:
+Left-click a zone point — for a panel of that zone's destinations, or for a few zones, [a map of its own](#zone-maps). Clicking a row sends a Uberwarp command and closes the panel:
 
 **Abyssea** rows sit on the zone whose Cavernous Maw leads there, at the maw itself — **Konschtat Highlands** (I-12), **La Theine Plateau** (E-4) and **Tahrongi Canyon** (H-12). Each sends `/uw aw <zone>`, naming the Vana'diel zone Uberwarp files the destination under rather than the Abyssea area, e.g. `/uw aw Konschtat Highlands`. The command is taken at a teleporter, so a row goes live when you stand at Ivan in Port San d'Oria, Ernst in Port Bastok, Willis in Port Windurst, Kierron in Heavens Tower, Vincent in Ru'Lude Gardens or Horst in Port Jeuno.
 
@@ -68,6 +68,25 @@ They go live at the **Runic Portal** in the Chamber of Passage, Aht Urhgan White
 | **Teal** | Already on your favorites list. Map's warp panel only — the favorites list is nothing but favorites |
 | Grey | Wrong kind of NPC for where you stand, or a conflux in another Abyssea area; the icon says what to walk up to |
 | **Red** | Never registered, or a Runic Portal while you hold assault orders; takes no click from anywhere, hover says why. Outranks the teal, so a saved row you cannot reach still reads red |
+
+## Zone maps
+
+Some zone points open into a map of their own instead of a panel. Click one (or **A** on it) and the view glides down into the zone, and the zone's map fades in over the last of the glide. Every warp the zone holds becomes a marker at its spot on that map. So far that's **Konschtat Highlands**, **La Theine Plateau**, **Tahrongi Canyon**, **Caedarva Mire** and **North** / **South Windurst Waters**.
+
+- **Markers** are the warp's own icon, the same size at every zoom. Click one to send its warp, right-click it for the favorites menu. The ring says what the row's colour says in the panel: **red** never registered, **teal** on your favorites, faded for the wrong kind of NPC. Hover one for its name.
+- **Tabs** run under the toolbar: **World map** to go back out, then one tab per map with a count of the warps on it. A zone drawn as several maps lists them all: Caedarva Mire's two islands, Windurst Waters' north and south. The three Abyssea zones list their Abyssea area as a second map, which is where the eight confluxes are. **LB** / **RB** or **[** / **]** step the tabs.
+- **The warp list** stays docked under the tabs and covers every map, with a header for each. Hover a row and its marker lights, switching tabs if the row is on another map. Hover a marker and its row lights. Clicking a row sends it, as on the world map.
+- **Leaving:** wheel back out, press **B** or **Esc**, or click **World map**. Any of these glides back to the zone's region with the zone still hovered, so **A** goes straight back in.
+
+A zone opens on the map you're standing in if the game can tell, otherwise on the one you last looked at. Searching takes you out to the world map, and so does the past/present switch.
+
+The art is the [Remapster](https://github.com/AkadenTK/remapster_maps) pack (`minimaps/ffxidb/`), kept in `assets/zones/` under Remapster's own `<zone id>_<map>.png` names. A point whose art isn't there keeps its panel on the world map. **Full Size Zone Maps** on the config panel trades sharpness for memory; see [Config panel](#config-panel). The art is licensed CC BY-SA 4.0; see [assets/zones/NOTICE.md](assets/zones/NOTICE.md).
+
+### Placing markers
+
+Markers start in the middle of the grid square their row's reference names, e.g. `(K-9)`. With `/um edit` on, **ctrl**+drag a marker on a zone map to put it exactly where the NPC stands. Letting go writes the spot back to that row in `lib/warps.lua`, touching only that one line. A readout in the bottom-left gives the grid reference under the cursor.
+
+On the world map, **ctrl**+click a zone point that has a zone map and its art is laid over the world at half strength, with a **Span** slider under the point's fields. Drag it until the two line up. Letting go writes it to `lib/zonemaps.lua`.
 
 ## Toolbar
 
@@ -175,8 +194,11 @@ The map itself reads the pad whenever it is open — no toggle, because unlike t
 | B | Back out one step: the warp list, then the whole map with the nation you came out of still hovered, then the map closes |
 | Back / Select | Switch between the past and present maps. Only once the pad or the keys are already driving — it does not relight the hover, and with the mouse in charge it stays the game's. Still switches if the map is open behind the favorites widget |
 | Y | The pad's right-click: on a warp row it opens the same *Add / Remove point from favorites list* menu the mouse's second button does. **A** picks the item, **B** or a second **Y** dismisses it |
+| LB / RB | On a [zone map](#zone-maps), step its tabs. Left to the game everywhere else |
 
 Three tiers, nested the way the game's own menus are, and the mouse walks the same ones: click a nation and **B** still backs out of it, click a zone point and the D-pad still walks the rows that come up. A list opened with the mouse lights no row until you press something, so the cursor's own hover is never argued with.
+
+A zone point with a [zone map](#zone-maps) has one more tier inside it. **A** glides into it, the D-pad walks its warp markers rather than the panel's rows (from the marker nearest the middle), **A** sends the lit one, **Y** opens the favorites menu on it, and **B** glides back out.
 
 Only one of the two is ever in charge, and it is whichever you last used — the pad being plugged in counts for nothing. Move the mouse over the map or the widget and the pad's hover goes out, since the cursor's own hover now says what a click would open. Press the D-pad, **A**, **B** or **Y** and it comes back on the marker nearest the middle again — that first press only relights, it does not walk or open. Esc is the exception, since it is the way out of a map covering most of the screen: it acts on the first press however the map was being driven. **Back** is the other: it switches past and present only once the pad or the keys are already driving, and with the mouse in charge it stays the game's.
 
@@ -197,6 +219,7 @@ The same three tiers off the keyboard, with the arrows standing in for the D-pad
 | U | At the widget, swap it for the full map — the **Y** press, on a key |
 | F | At the widget, hand it the arrows. Up and down walk the list, Enter warps, Esc hands them back. With the map open it is **Y** instead: on a warp row it opens the *Add / Remove point from favorites list* menu on the highlighted row, where Enter picks the item and Esc or a second **F** dismisses it. On the map's other screens it is still taken, and does nothing |
 | - | Switch between the past and present maps, the same as **Back**. Numpad minus counts. Only while the pad or the keys are already driving; while you are typing it stays a hyphen |
+| [ / ] | On a [zone map](#zone-maps), step its tabs, the same as **LB** / **RB**. The game's everywhere else |
 
 Esc at the widget without an **F** first puts the widget away, the way **B** does; press it again for the NPC's own menu behind it. The map takes the arrows only while it is on screen, and the widget only after an **F**, so walking is never swallowed.
 
@@ -218,7 +241,11 @@ The Multisend gate, your favorites, the six toggles and everything on the config
 
 - Thorny — [Uberwarp](https://github.com/ThornyFFXI/Uberwarp) and
   [Multisend](https://github.com/ThornyFFXI/Multisend)
-- The [FFXI Remapster Project](https://remapster.com/)
+- The [FFXI Remapster Project](https://remapster.com/) — the zone map art,
+  from [remapster_maps](https://github.com/AkadenTK/remapster_maps), under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). UberMap is
+  not affiliated with or endorsed by Remapster; see
+  [assets/zones/NOTICE.md](assets/zones/NOTICE.md)
 - Tai — the idea for the widget's [Cancel button](#cancel-button) and
   [Group by zone](#group-by-zone)
 

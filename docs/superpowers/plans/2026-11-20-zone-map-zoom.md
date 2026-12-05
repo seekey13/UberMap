@@ -1,7 +1,11 @@
 # Zone Map Zoom — Plan
 
-> In progress. Steps 1–3 are done (pure math, grid/sheet logic, data + loader);
-> nothing is drawn in game yet.
+> In progress. Steps 1–8 and 10 are done: the zone view, markers, tabs, docked
+> panel, gamepad tier and editor are all written. Step 9 is still to do: no
+> zone art is in `assets/zones/` yet, so in game every point still opens the
+> world-map warp list. Steps 4–8 are checked by unit tests and a stubbed smoke
+> run, not in game yet. See [As built](#as-built) for where the code differs
+> from the design below.
 
 **Goal:** Selecting a zone on the world map glides the view into that zone's
 own map, then shows every warp destination (Home Points, Survival Guide, Unity
@@ -42,8 +46,9 @@ enough.
 - **Positions are stored in grid and u/v terms, never pixels.** Replacing an
   image never moves a marker, as long as the new art keeps the in-game grid
   layout. Art with a different layout sets its own `grid`.
-- **Click (or A) enters a zone.** Wheel auto-enter is optional, behind
-  `cfg.zone_auto`, off by default.
+- **Click (or A) enters a zone.** Wheel auto-enter was planned as an option
+  behind `cfg.zone_auto`, off by default, but it was not built (see
+  [As built](#as-built)).
 - **The warp list stays** as a panel docked on the zone view, linked to the
   markers.
 - **Placement starts at cell centres** from the existing `(K-9)` references.
@@ -208,18 +213,132 @@ In `lib/warps.lua`, rows gain an optional `map = <game map index>`, and later
 | 1 | Pure math: `zone_rect`, u/v↔world, `rect_fit`, `zone_hold`, `glide`, `ease`, `fade`, `pan_for`/`centre_of` | `lib/mapmath.lua` | `test/test_zonezoom.lua` | **done** |
 | 2 | Grid ref → u/v, sheets, row→sheet, layout + fan, counts, opening sheet | `lib/zonegrid.lua` | `test/test_zonegrid.lua` | **done** |
 | 3 | Data file (6 pilot points), `map` on the multi-map rows, `ZONES.load` / `ZONES.get` with the no-art fallback, NOTICE, Full Size Zone Maps switch | `lib/zonemaps.lua`, `lib/warps.lua`, `ubermap.lua`, `assets/zones/NOTICE.md` | `test/test_zonegrid.lua` data checks, `test/test_config.lua` | **done** |
-| 4 | `ui.zone` state, texture LRU (created at `ZONES.size()`), preload on hover | `ubermap.lua` | — | |
-| 5 | Glide + crossfade render path in `draw_map`, per-tier max zoom | `ubermap.lua` | — (in game) | |
-| 6 | Markers, tabs, click to warp, linked panel | `ubermap.lua` | `test_warps.lua` additions | |
-| 7 | Gamepad tier + LB/RB | `lib/gpnav.lua`, `nav` | `test_gpnav.lua` | |
-| 8 | Editor: exact `xy` + `map`, `span` slider | `ubermap.lua` | `test_points.lua` | |
-| 9 | Pilot art, unmodified: `102_0 108_0 117_0 15_0 132_0 45_0 79_1 79_2 238_1 238_2`; then the rest, auditing `map` on every multi-map zone | `assets/zones/` | the data test fails any multi-map row with no `map` | |
-| 10 | README section + credits, decision record | `README.md`, this file | — | |
+| 4 | `ui.zone` state, texture LRU (created at `ZONES.size()`), preload on hover | `ubermap.lua` | — | **done** |
+| 5 | Glide + crossfade render path in `draw_map`, per-tier max zoom | `ubermap.lua` | — (in game) | **done**, not yet seen in game |
+| 6 | Markers, tabs, click to warp, linked panel | `ubermap.lua`, `lib/zonegrid.lua` (`panel`, `here_key`) | `test_zonegrid.lua` (panel order, headers, `here_key`) | **done** |
+| 7 | Gamepad tier + LB/RB | `lib/gpnav.lua`, `nav` | `test_gpnav.lua` (`pick`, every pilot marker reachable), `test_gpad.lua`, `test_kbd.lua` | **done** |
+| 8 | Editor: exact `xy` + `map`, `span` slider | `ubermap.lua`, `lib/zonegrid.lua` (`patch_row`, `patch_span`, `uv_ref`) | `test_zonegrid.lua` (every real row patches; the patched files still load) | **done** |
+| 9 | Pilot art, unmodified: `102_0 108_0 117_0 15_0 132_0 45_0 79_1 79_2 238_1 238_2`; then the rest, auditing `map` on every multi-map zone | `assets/zones/` | the data test fails any multi-map row with no `map` | waiting on the repo-size decision |
+| 10 | README section + credits, decision record | `README.md`, this file | — | **done** |
+
+## As built
+
+Steps 4–8 follow the design above, with these decisions and departures.
+
+### State and textures
+
+- **`ui.zone` carries more than the design listed.** Besides `label`, `si`,
+  `t`, `from` and `to`, it holds:
+  - the glide's direction and start time (`dir`, `at`)
+  - the art's alpha (`a`)
+  - the previous sheet and crossfade start (`prev`, `xf`), for tab switches
+  - the frame's markers and the lit one (`marks`, `hot_i`, `row_hot`)
+  - the panel's row positions and dock height (`row_y`, `dock_y`)
+  - a mouse press in flight (`press`, `moving`)
+  - the set of assets already tried (`tried`)
+
+  The comment above the `ZONES` functions in `ubermap.lua` lists them all.
+- **Everything hangs off `ZONES`.** `ubermap.lua`'s main chunk is one local
+  short of Lua's 200, and `draw_map` is close to LuaJIT's 60 upvalues. So
+  every new function is a field of `ZONES`, and `draw_map` reaches the zone
+  code only through `ZONES` and `ui`.
+- **Texture safety.**
+  - The LRU (`ZONES.KEEP` = 4, keyed by asset) never evicts a texture drawn
+    this frame. ImGui draws later than Lua queues the image, so freeing one
+    mid-frame would be a use after free.
+  - For the same reason, flipping **Full Size Zone Maps** only marks the
+    cache stale (`ZONES.stale`). The textures are dropped at the head of the
+    next frame.
+  - Each asset is tried at most once per visit (`zone.tried`, and
+    `ZONES.hover_tried` for preloads). Without that, a zone with more sheets
+    than `KEEP` would evict and reload every frame, and a missing file would
+    be retried every frame.
+- **Preload waits** `ZONES.DWELL` (0.15 s) of hover or pad focus before it
+  loads anything, so sweeping the mouse across the map loads nothing.
+
+### Moving between tiers
+
+- **Leaving only starts from a settled zone.** B, Esc or the wheel do nothing
+  while the glide is still running.
+- **The glide out lands on the zone point's group**, framed the way a group
+  click frames it (`zoom_to_group`). It falls back to the whole map. The pad's
+  selection lands back on the zone point, so A goes straight back in.
+- **Sending a warp keeps the zone.** The map closes as it always has, but
+  `ui.zone` stays, so the map reopens on the same zone and sheet. A search, an
+  era switch, or leaving clears it.
+- **No `cfg.zone_auto`.** Wheel auto-enter was left out. A click or A is the
+  only way in, and the wheel only leaves (below `ZONE_LEAVE` × fit). It can be
+  added later without touching the rest.
+- **Per-tier max zoom** is `ZONES.cap`: `MAX_ZOOM` × the art's width ÷ the
+  quad's width, and never less than the fit zoom. `ZONES.clamp` keeps the
+  view's centre on the quad.
+
+### The panel and the tabs
+
+- **The panel docks on the left, under the tabs.** It is the same
+  `draw_warp_popup` with the zone's rows (`ZONES.rows` → `zonegrid.panel`). A
+  click elsewhere on the map does not close it.
+  - Rows are grouped by sheet in tab order, each group under a sheet heading.
+    Rows on no sheet come last, under "Not on these maps".
+  - A zone whose rows all sit on its one sheet shows no headings.
+- **Markers, rows and pad selection share one index**, the panel row
+  (`zonegrid.panel`'s order). Hovering a row on another sheet switches to that
+  tab first.
+- **The tab strip** has a "World map" tab at the left that leaves the zone,
+  then one tab per sheet with its warp count.
+
+### Gamepad and keyboard
+
+- **The shoulders are the game's except on a zone map.** `gpnav.tabs` hands
+  LB/RB to the zone tier only while `ui.zone` is set. On the world map, and
+  whenever the favorites widget is up, they go to the client as before.
+- **The keyboard gets the same pair.** `[` and `]` step the tabs, like LB/RB.
+  The plan did not list them.
+- **The D-pad walks markers** by `gpnav.pick`. A row with no marker on this
+  sheet lands on the marker nearest the middle of the view. **Y** opens the
+  favorite menu for the lit row, anchored to the row in the docked panel.
+
+### Opening sheet
+
+- **`zonegrid.here_key` answers only when one sheet is in the player's zone.**
+  The game's party data gives the zone ID (`GetMemberZone`), not the map index.
+  So where two or more sheets share that zone (Caedarva's `79_1` and `79_2`),
+  the zone falls through to the last sheet viewed, then `start`. Konschtat
+  Highlands still opens on `108_0` when you stand in it, because only one of
+  its sheets is zone 108.
+
+### Editor
+
+- **Write-back patches one line, it never regenerates the file.** `warps.lua`
+  and `zonemaps.lua` are written by hand and full of comments.
+  - `zonegrid.patch_row` finds the row by type and label inside the zone's
+    block and rewrites only its `map` and `xy` fields. It follows
+    `["Zone"] = shared` to the shared list.
+  - `zonegrid.patch_span` rewrites or inserts `span`.
+  - Both keep the file's CRLF or LF endings, and both are tested against the
+    real files.
+- **`map` is written only for a zone with more than one sheet.** The count
+  comes from the data (`zonegrid.sheets`), not from the art on disk, so a
+  missing PNG cannot change what gets written.
+- **The span slider** sits in the world-map edit panel, under the point fields.
+  While a zone point with art is selected, its first sheet is laid over the
+  world map at half alpha inside an accent outline, so you can drag until the
+  two line up. It saves on release.
 
 ## Still open
 
-- Can Ashita read which sheet the player currently stands on, for
-  `open_sheet`'s `here_key`? If it can't, a zone opens on the last sheet viewed
-  or on `start`.
-- Default `span` is 120 world pixels. It will need tuning per zone once it is
-  seen in game.
+- **Step 9's art.** Where do the PNGs live: in the repo, in Git LFS, or in a
+  separate download? The pilot's 10 files alone are about 70 MB. Until this is
+  decided, `assets/zones/` holds only `NOTICE.md`.
+- Can Ashita read the map index the player stands on? Today `here_key` works
+  from the zone ID alone (see [Opening sheet](#opening-sheet)). If Ashita
+  exposes the map index, multi-sheet zones could open on the right sheet too.
+- Default `span` is 120 world pixels. It will need tuning per zone in game,
+  with the editor's Span slider.
+- **The docked panel may cover the art's left edge** on a narrow window, since
+  it docks on the left of the view rather than beside the quad. Check this in
+  game. If it is a problem, the fit could leave room for the panel.
+- Everything in steps 4–8 still needs a first look in game. In particular:
+  - the glide's feel
+  - the shade's strength
+  - how D3DX's scaling looks with Full Size Zone Maps off
