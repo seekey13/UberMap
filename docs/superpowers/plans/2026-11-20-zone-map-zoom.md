@@ -1,11 +1,12 @@
 # Zone Map Zoom — Plan
 
-> In progress. Steps 1–8 and 10 are done: the zone view, markers, tabs, docked
-> panel, gamepad tier and editor are all written. Step 9 is still to do: no
-> zone art is in `assets/zones/` yet, so in game every point still opens the
-> world-map warp list. Steps 4–8 are checked by unit tests and a stubbed smoke
-> run, not in game yet. See [As built](#as-built) for where the code differs
-> from the design below.
+> Steps 1–10 are done. 93 zone points open their own map: every point with
+> warps that Remapster draws a map for. The art ships in `assets/zones/`,
+> reduced to 256 colours. Steps 4–8 have been checked by unit tests, a stubbed
+> smoke run, and the markers checked against the icons drawn in the art. The
+> editor has also been used in game to place the pilot markers. See
+> [As built](#as-built) for where the code differs from the design below, and
+> [Still open](#still-open) for what is left.
 
 **Goal:** Selecting a zone on the world map glides the view into that zone's
 own map, then shows every warp destination (Home Points, Survival Guide, Unity
@@ -60,20 +61,32 @@ enough.
   A one-map zone is `_0`. A multi-map zone uses the game's map indices
   (Caedarva Mire is `79_1`..`79_4`; Windurst Waters is `238_1` for north and
   `238_2` for south).
-- Each image is 2048×2048 RGBA and about 7 MB on disk.
-- **The files ship unmodified, and the player chooses the size.** The config
-  panel's **Full Size Zone Maps** switch (`cfg.zone_full`, on by default)
-  loads them at full size. Off, it loads them at 1024 on a side
-  (`ZONES.HALF`), which is a quarter of the texture memory: 4 MB instead of
-  16 MB each once decoded. The scaling is D3DX's own, done as the texture is
-  created from the file, so nothing on disk changes. Because we change nothing,
-  NOTICE.md lists no modifications. Flipping the switch drops the cached zone
-  textures (`ZONES.tex`), so the next zone loads at the new size.
-- **Repo size.** At about 7 MB a file, the pilot's 10 files are about 70 MB,
-  and the full pack is several hundred files. Before step 9 goes past the
-  pilot, decide whether the full set lives in the repo, in Git LFS, or in a
-  separate download the player drops into `assets/zones/`. The loader already
-  handles a missing file by falling back to the warp list.
+- Each image is 2048×2048 and about 7 MB on disk. Most are RGBA; Windurst
+  Waters' two are RGB.
+- **The player chooses the size in memory.** The config panel's **Full Size
+  Zone Maps** switch (`cfg.zone_full`, on by default) loads the files at full
+  size. Off, it loads them at 1024 on a side (`ZONES.HALF`), which is a quarter
+  of the texture memory: 4 MB instead of 16 MB each once decoded. The scaling
+  is D3DX's own, done as the texture is created from the file. Flipping the
+  switch drops the cached zone textures (`ZONES.tex`), so the next zone loads
+  at the new size.
+- **The art lives in the repo, reduced to 256 colours** (decided 2026-12-04).
+  - Only the sheets that hold a warp are added: 100 of the pack's 287 files.
+  - As Remapster publishes them, those 100 come to 657 MB.
+  - Lossless recompression was tried first (oxipng, with zopfli too). It saved
+    only about 5%, because the painted paper texture is already about as
+    compressed as PNG gets.
+  - Each file is now a 256-colour palette with alpha: Pillow's fast octree
+    quantizer, Floyd–Steinberg dithered, then oxipng. That is about 15% of the
+    original, 93 MB in all.
+  - The cost shows only up close. Smooth paper shading turns a little blotchy,
+    and a few tints shift (Caedarva's sea loses some of its blue). At the size
+    a zone opens, the art is hard to tell from the original.
+  - pngquant-grade quantizing (libimagequant) avoided the blotches but came to
+    about 42%. Half size at 1024 px came to about 28% and looked soft when
+    zoomed in.
+  - NOTICE.md records both changes, as CC BY-SA requires.
+  - The loader still handles a missing file by falling back to the warp list.
 - The 15×15 grid sits inside a border half a cell wide: grid origin at 1/32 of
   the image, cells 1/16 wide. This matches the 512 px in-game maps (16 px
   border, 32 px cells). I measured it on West Ronfaure: column A is centred at
@@ -218,7 +231,7 @@ In `lib/warps.lua`, rows gain an optional `map = <game map index>`, and later
 | 6 | Markers, tabs, click to warp, linked panel | `ubermap.lua`, `lib/zonegrid.lua` (`panel`, `here_key`) | `test_zonegrid.lua` (panel order, headers, `here_key`) | **done** |
 | 7 | Gamepad tier + LB/RB | `lib/gpnav.lua`, `nav` | `test_gpnav.lua` (`pick`, every pilot marker reachable), `test_gpad.lua`, `test_kbd.lua` | **done** |
 | 8 | Editor: exact `xy` + `map`, `span` slider | `ubermap.lua`, `lib/zonegrid.lua` (`patch_row`, `patch_span`, `uv_ref`) | `test_zonegrid.lua` (every real row patches; the patched files still load) | **done** |
-| 9 | Pilot art, unmodified: `102_0 108_0 117_0 15_0 132_0 45_0 79_1 79_2 238_1 238_2`; then the rest, auditing `map` on every multi-map zone | `assets/zones/` | the data test fails any multi-map row with no `map` | waiting on the repo-size decision |
+| 9 | Pilot art: `102_0 108_0 117_0 15_0 132_0 45_0 79_1 79_2 238_1 238_2`; then the rest, auditing `map` on every multi-map zone | `assets/zones/`, `lib/zonemaps.lua`, `lib/warps.lua` | the data test fails any multi-map row with no `map`, and any listed sheet with no file | **done**: 93 points, 100 sheets |
 | 10 | README section + credits, decision record | `README.md`, this file | — | **done** |
 
 ## As built
@@ -327,9 +340,36 @@ Steps 4–8 follow the design above, with these decisions and departures.
 
 ## Still open
 
-- **Step 9's art.** Where do the PNGs live: in the repo, in Git LFS, or in a
-  separate download? The pilot's 10 files alone are about 70 MB. Until this is
-  decided, `assets/zones/` holds only `NOTICE.md`.
+- **Points with no zone map.** 150 points hold warps and 93 open a zone map.
+  - **No Remapster map (43):** most of the rest, including Kazham, Rabao,
+    Fei'Yin, Cape Teriggan, the Altepa deserts and most `[S]` zones. Your own
+    art for any of them only needs a file in `assets/zones/` and an entry in
+    `lib/zonemaps.lua`.
+  - **Pso'Xja:** its Home Point row has no grid reference.
+  - **Delkfutt Tower:** the point holds Upper Delkfutt's Home Point and Lower
+    Delkfutt's Survival Guide, two zones. A row's zone comes from its `zid`,
+    but `zid` also gates which zone the warp can be sent from (the confluxes),
+    so it can't be borrowed for this. Its own map would need a separate field.
+  - **No point of their own:** Adoulin's areas, Ra'Kaznar Inner Court, and
+    Upper and Lower Delkfutt's Tower have warps but no point on the world map.
+- **Grid references the art disagrees with.** The audit cut each Home Point,
+  Survival Guide and Runic Portal row's grid square, and the squares around it,
+  from its map and looked for the icon.
+  - On the multi-map zones, that is how each row's map was picked. Exactly one
+    map had the icon for every row but two:
+    - Bhaflau's Mamool Ja portal: no seal is drawn, but its label is on map 2.
+    - Garlaige's Unity Concord: not drawn, and its square is the entrance on
+      map 1.
+  - On the single-map zones, 95 of the 113 rows it could check matched. Unity
+    Concords aren't drawn. The 18 misses:
+    - **Port Bastok, Home Point #1** is drawn at (L-6), by North Gate, but
+      `warps.lua` says (J-7). Check in game and fix the row or drag the
+      marker.
+    - **Uleguerand Range** has no Home Point crystals drawn, so its five can't
+      be checked against the art.
+    - **Outdoor Survival Guides** (12 of them) are at outposts, which Remapster
+      draws as an outpost marker rather than the book icon. All of them line
+      up with their outpost.
 - Can Ashita read the map index the player stands on? Today `here_key` works
   from the zone ID alone (see [Opening sheet](#opening-sheet)). If Ashita
   exposes the map index, multi-sheet zones could open on the right sheet too.
@@ -338,7 +378,7 @@ Steps 4–8 follow the design above, with these decisions and departures.
 - **The docked panel may cover the art's left edge** on a narrow window, since
   it docks on the left of the view rather than beside the quad. Check this in
   game. If it is a problem, the fit could leave room for the panel.
-- Everything in steps 4–8 still needs a first look in game. In particular:
+- Steps 4–8 still need a fuller look in game. In particular:
   - the glide's feel
   - the shade's strength
   - how D3DX's scaling looks with Full Size Zone Maps off

@@ -71,7 +71,7 @@ They go live at the **Runic Portal** in the Chamber of Passage, Aht Urhgan White
 
 ## Zone maps
 
-Some zone points open into a map of their own instead of a panel. Click one (or **A** on it) and the view glides down into the zone, and the zone's map fades in over the last of the glide. Every warp the zone holds becomes a marker at its spot on that map. So far that's **Konschtat Highlands**, **La Theine Plateau**, **Tahrongi Canyon**, **Caedarva Mire** and **North** / **South Windurst Waters**.
+Most zone points open into a map of their own instead of a panel. Click one (or **A** on it) and the view glides down into the zone, and the zone's map fades in over the last of the glide. Every warp the zone holds becomes a marker at its spot on that map. That's 93 of the points with warps. The rest keep their panel on the world map, mostly because Remapster has no map for them yet (Kazham, Rabao, Fei'Yin and others).
 
 - **Markers** are the warp's own icon, the same size at every zoom. Click one to send its warp, right-click it for the favorites menu. The ring says what the row's colour says in the panel: **red** never registered, **teal** on your favorites, faded for the wrong kind of NPC. Hover one for its name.
 - **Tabs** run under the toolbar: **World map** to go back out, then one tab per map with a count of the warps on it. A zone drawn as several maps lists them all: Caedarva Mire's two islands, Windurst Waters' north and south. The three Abyssea zones list their Abyssea area as a second map, which is where the eight confluxes are. **LB** / **RB** or **[** / **]** step the tabs.
@@ -80,7 +80,7 @@ Some zone points open into a map of their own instead of a panel. Click one (or 
 
 A zone opens on the map you're standing in if the game can tell, otherwise on the one you last looked at. Searching takes you out to the world map, and so does the past/present switch.
 
-The art is the [Remapster](https://github.com/AkadenTK/remapster_maps) pack (`minimaps/ffxidb/`), kept in `assets/zones/` under Remapster's own `<zone id>_<map>.png` names. A point whose art isn't there keeps its panel on the world map. **Full Size Zone Maps** on the config panel trades sharpness for memory; see [Config panel](#config-panel). The art is licensed CC BY-SA 4.0; see [assets/zones/NOTICE.md](assets/zones/NOTICE.md).
+The art is the [Remapster](https://github.com/AkadenTK/remapster_maps) pack (`minimaps/ffxidb/`), reduced to 256 colours to keep the download small and kept in `assets/zones/` under Remapster's own `<zone id>_<map>.png` names. A point whose art isn't there keeps its panel on the world map. **Full Size Zone Maps** on the config panel trades sharpness for memory; see [Config panel](#config-panel). The art is licensed CC BY-SA 4.0; see [assets/zones/NOTICE.md](assets/zones/NOTICE.md).
 
 ### Placing markers
 
@@ -242,7 +242,8 @@ The Multisend gate, your favorites, the six toggles and everything on the config
 - Thorny — [Uberwarp](https://github.com/ThornyFFXI/Uberwarp) and
   [Multisend](https://github.com/ThornyFFXI/Multisend)
 - The [FFXI Remapster Project](https://remapster.com/) — the zone map art,
-  from [remapster_maps](https://github.com/AkadenTK/remapster_maps), under
+  adapted from [remapster_maps](https://github.com/AkadenTK/remapster_maps)
+  (reduced to 256 colours), under
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). UberMap is
   not affiliated with or endorsed by Remapster; see
   [assets/zones/NOTICE.md](assets/zones/NOTICE.md)
