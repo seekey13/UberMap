@@ -212,4 +212,212 @@ function G.open_sheet(entry, sheets, here_key, last_key)
     return (#sheets > 0) and 1 or nil;
 end
 
+--[[
+* The key of the sheet the player stands on, for open_sheet, or nil when that
+* cannot be told.  The game says which zone the player is in but not which of
+* its maps, so this only answers where exactly one sheet is of that zone: stood
+* inside Abyssea - Konschtat, Konschtat Highlands opens on the Abyssea sheet,
+* while Caedarva Mire's two maps leave it to the last one looked at.
+--]]
+function G.here_key(sheets, zid)
+    local key = nil;
+    for _, s in ipairs(sheets) do
+        if (s.zone == zid) then
+            if (key ~= nil) then
+                return nil;
+            end
+            key = s.key;
+        end
+    end
+    return key;
+end
+
+--[[
+* The warp panel's rows for a zone map: 'rows' regrouped sheet by sheet, in tab
+* order, keeping each sheet's rows in the order the data lists them, then the
+* rows on no sheet last.  Returns the list, the sheet each row is on (nil for
+* the ones on none), and heads: heads[i] = si where a header for sheet si goes
+* above row i, with #sheets + 1 standing for the rows on no sheet.  A zone of
+* one sheet with every row on it gets no headers: the tab already names it.
+*
+* The panel, the markers and the pad all index rows by their place in this
+* list, which is how a marker and its row find each other.
+--]]
+function G.panel(entry, sheets, rows)
+    local out, on, heads = { }, { }, { };
+    local n = #sheets;
+    local where = { };
+    local off = false;
+    for i, row in ipairs(rows) do
+        where[i] = G.row_sheet(entry, sheets, row);
+        off = off or (where[i] == nil);
+    end
+    for si = 1, n + 1 do
+        local first = true;
+        for i, row in ipairs(rows) do
+            local w = where[i];
+            if (w == si or (si > n and w == nil)) then
+                if (first and (n > 1 or off)) then
+                    heads[#out + 1] = si;
+                end
+                first = false;
+                table.insert(out, row);
+                on[#out] = w;
+            end
+        end
+    end
+    return out, on, heads;
+end
+
+--[[
+* The grid reference of u, v, as '(K-9)', or nil off the grid.  For the
+* editor's readout, so a placement can be checked against the game's own map.
+--]]
+function G.uv_ref(u, v, grid)
+    grid = grid or G.DEFAULT;
+    local col = math.floor((u - grid.ox) / grid.cell_w) + 1;
+    local row = math.floor((v - grid.oy) / grid.cell_h) + 1;
+    if (col < 1 or col > grid.n or row < 1 or row > grid.n) then
+        return nil;
+    end
+    return ('(%s-%d)'):format(string.char(A + col - 1), row);
+end
+
+--[[
+* ---------------------------------------------------------------------------
+* Writing the editor's placements back.
+* ---------------------------------------------------------------------------
+*
+* lib/warps.lua and lib/zonemaps.lua are written by hand and commented, so they
+* are patched a line at a time rather than written out afresh the way
+* lib/points.lua is: the one line that changed is rewritten and every other
+* byte, comments included, is left as it was.  Both files keep a row on one
+* line, which is what makes that safe; a row that is not found is reported
+* rather than guessed at.
+--]]
+
+-- The file as lines, each without its ending, and the ending to put back:
+-- a checkout on Windows can carry either.
+local function split(src)
+    local nl = src:find('\r\n', 1, true) and '\r\n' or '\n';
+    local lines = { };
+    for line in (src .. '\n'):gmatch('(.-)\r?\n') do
+        table.insert(lines, line);
+    end
+    -- The split adds one empty line past a file that ends in a newline.
+    if (lines[#lines] == '') then
+        table.remove(lines);
+    end
+    return lines, nl;
+end
+
+local function join(lines, nl)
+    return table.concat(lines, nl) .. nl;
+end
+
+-- '["Konschtat Highlands"] = ...' -> the name and what follows the '='.
+local function keyed(line)
+    return line:match('^%s*%["(.-)"%]%s*=%s*(.-)%s*$');
+end
+
+--[[
+* The line a key's table opens on: '["Key"] = {' opens it in place, and
+* '["Key"] = name,' points at 'local name = {' further up, which is how the two
+* Windurst Waters points share one list.
+--]]
+local function block_at(lines, key)
+    for i, line in ipairs(lines) do
+        local name, rest = keyed(line);
+        if (name == key) then
+            if (rest:sub(1, 1) == '{') then
+                return i;
+            end
+            local var = rest:match('^([%a_][%w_]*)%s*,?$');
+            if (var == nil) then
+                return nil;
+            end
+            for j, l in ipairs(lines) do
+                if (l:match('^local%s+' .. var .. '%s*=%s*{')) then
+                    return j;
+                end
+            end
+            return nil;
+        end
+    end
+    return nil;
+end
+
+local function field(line, name)
+    return line:match(name .. "%s*=%s*'([^']*)'") or line:match(name .. '%s*=%s*"([^"]*)"');
+end
+
+--[[
+* Sets a warp row's 'map' and 'xy' in the source of lib/warps.lua: 'key' is the
+* point label the row hangs off, 'row' says which by its type and label, 'map'
+* is nil for a row of a one-map zone, and 'xy' is { u, v }.  Returns the new
+* source, or nil and why.
+--]]
+function G.patch_row(src, key, row, map, xy)
+    local lines, nl = split(src);
+    local at = block_at(lines, key);
+    if (at == nil) then
+        return nil, ('no rows for %q'):format(key);
+    end
+    local depth = 0;
+    for i = at, #lines do
+        local line = lines[i];
+        if (i > at and field(line, 'type') == row.type and field(line, 'label') == row.label) then
+            -- Old values out first, so the first '}' left is the row's own.
+            line = line:gsub(',%s*xy%s*=%s*%b{}', ''):gsub(',%s*map%s*=%s*%d+', '');
+            local head, tail = line:match('^(%s*{.-)(%s*}.*)$');
+            if (head == nil) then
+                return nil, ('%q: the row is not on one line'):format(row.label);
+            end
+            if (map ~= nil) then
+                head = head .. (', map = %d'):format(map);
+            end
+            if (xy ~= nil) then
+                head = head .. (', xy = { %.4f, %.4f }'):format(xy[1], xy[2]);
+            end
+            lines[i] = head .. tail;
+            return join(lines, nl);
+        end
+        -- Braces inside a comment would throw the count off, so they go first.
+        local code = line:gsub('%-%-.*$', '');
+        local _, opens  = code:gsub('{', '');
+        local _, closes = code:gsub('}', '');
+        depth = depth + opens - closes;
+        if (i > at and depth <= 0) then
+            break;
+        end
+    end
+    return nil, ('%q has no %s row %q'):format(key, tostring(row.type), tostring(row.label));
+end
+
+--[[
+* Sets a zone map's 'span' in the source of lib/zonemaps.lua, on the line its
+* entry opens on.  Returns the new source, or nil and why.
+--]]
+function G.patch_span(src, key, span)
+    local lines, nl = split(src);
+    for i, line in ipairs(lines) do
+        if (keyed(line) == key) then
+            local n = ('%d'):format(math.floor(span + 0.5));
+            local out, hit = line:gsub('(span%s*=%s*)[%d%.]+', '%1' .. n, 1);
+            if (hit == 0) then
+                out, hit = line:gsub('(id%s*=%s*%d+%s*,)', '%1 span = ' .. n .. ',', 1);
+            end
+            if (hit == 0) then
+                out, hit = line:gsub('(=%s*{)', '%1 span = ' .. n .. ',', 1);
+            end
+            if (hit == 0) then
+                return nil, ('%q: no place for a span'):format(key);
+            end
+            lines[i] = out;
+            return join(lines, nl);
+        end
+    end
+    return nil, ('no zone map for %q'):format(key);
+end
+
 return G;
