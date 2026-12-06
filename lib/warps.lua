@@ -49,17 +49,17 @@
 local windurst_waters = {
     { type = 'home', label = 'Home Point #1 (E)', pos = '(G-7)',  zone = 'Windurst Waters', map = 1, xy = { 0.4189, 0.4334 } },
     { type = 'home', label = 'Home Point #2 (M)', pos = '(K-11)', zone = 'Windurst Waters', map = 1, xy = { 0.6846, 0.6610 } },
-    { type = 'home', label = 'Home Point #3',     pos = '(J-8)',  zone = 'Windurst Waters', map = 2, xy = { 0.6014, 0.5060 } },
+    { type = 'home', label = 'Home Point #3',     pos = '(J-8)',  zone = 'Windurst Waters', map = 2, xy = { 0.6032, 0.4983 } },
     { type = 'home', label = 'Home Point #4',     pos = '(E-9)',  zone = 'Windurst Waters', map = 1, xy = { 0.3251, 0.5520 } },
 };
 
 return {
     ["Aht Urhgan Whitegate"] = {
-        { type = 'home',  label = 'Home Point #1',     pos = '(H-9)' },
-        { type = 'home',  label = 'Home Point #2',     pos = '(L-9)' },
-        { type = 'home',  label = 'Home Point #3 (A)', pos = '(F-6)' },
-        { type = 'home',  label = 'Home Point #4 (M)', pos = '(F-10)' },
-        { type = 'guide', label = 'Survival Guide',    pos = '(L-8)' },
+        { type = 'home',  label = 'Home Point #1',     pos = '(H-9)', xy = { 0.4974, 0.5572 } },
+        { type = 'home',  label = 'Home Point #2',     pos = '(L-9)', xy = { 0.7329, 0.5469 } },
+        { type = 'home',  label = 'Home Point #3 (A)', pos = '(F-6)', xy = { 0.3626, 0.3601 } },
+        { type = 'home',  label = 'Home Point #4 (M)', pos = '(F-10)', xy = { 0.3763, 0.6331 } },
+        { type = 'guide', label = 'Survival Guide',    pos = '(L-8)', xy = { 0.7363, 0.5026 } },
     },
     ["Al'Taieu"] = {
         { type = 'home', label = 'Home Point #1', pos = '(H-4)' },
@@ -74,10 +74,10 @@ return {
         { type = 'runic', label = 'Ilrusi Atoll Staging Point', pos = '(G-5)', zone = 'Ilrusi Atoll', map = 10 },
     },
     ["Attohwa Chasm"] = {
-        { type = 'home', label = 'Home Point #1', pos = '(G-6)' },
+        { type = 'home', label = 'Home Point #1', pos = '(G-6)', xy = { 0.4403, 0.3942 } },
     },
     ["Aydeewa Subterrane"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(H-10)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(H-10)', xy = { 0.5051, 0.6015 } },
     },
     ["Bastok Markets"] = {
         { type = 'home', label = 'Home Point #1 (E)', pos = '(F-9)', xy = { 0.2892, 0.6433 } },
@@ -113,22 +113,22 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(G-7)' },
     },
     ["Behemoth's Dominion"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(L-9)' },
-        { type = 'unity', label = 'Unity Concord',  pos = '(F-7)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(L-9)', xy = { 0.7611, 0.5546 } },
+        { type = 'unity', label = 'Unity Concord',  pos = '(F-7)', xy = { 0.3797, 0.4505 } },
     },
     ["Bhaflau Thickets"] = {
-        { type = 'home',  label = 'Home Point #1',           pos = '(I-9)' },
-        { type = 'runic', label = 'Mamool Ja Staging Point', pos = '(H-11)', zone = 'Mamool Ja' },
+        { type = 'home',  label = 'Home Point #1',           pos = '(I-9)', xy = { 0.5401, 0.5299 } },
+        { type = 'runic', label = 'Mamool Ja Staging Point', pos = '(H-11)', zone = 'Mamool Ja', xy = { 0.5043, 0.6638 } },
     },
     ["Bibiki Bay"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(H-7)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(H-7)', xy = { 0.5213, 0.4326 } },
     },
     ["Bostaunieux Oubliette"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-6)', xy = { 0.5572, 0.3840 } },
     },
     ["Buburimu Peninsula"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(E-7)' },
-        { type = 'unity', label = 'Unity Concord',  pos = '(F-6)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(E-7)', xy = { 0.3097, 0.4454 } },
+        { type = 'unity', label = 'Unity Concord',  pos = '(F-6)', xy = { 0.3703, 0.3805 } },
     },
     ["Caedarva Mire"] = {
         -- The mire is two maps for the warps it holds: the Home Point and
@@ -147,7 +147,7 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(J-10)' },
     },
     ["Castle Oztroja"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(F-8)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(F-8)', xy = { 0.3899, 0.5068 } },
     },
     ["Castle Zvahl Baileys"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(J-8)', xy = { 0.6032, 0.5171 } },
@@ -216,13 +216,13 @@ return {
     },
     ["Garlaige Citadel"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-7)', xy = { 0.4172, 0.4326 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(G-6)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(G-6)', xy = { 0.4249, 0.4036 } },
     },
     ["Garlaige Citadel [S]"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-7)' },
     },
     ["Giddeus"] = {
-        { type = 'home', label = 'Home Point #1', pos = '(G-12)' },
+        { type = 'home', label = 'Home Point #1', pos = '(G-12)', xy = { 0.4309, 0.7602 } },
     },
     ["Grand Palace of Hu'Xzoi"] = {
         { type = 'home', label = 'Home Point #1', pos = '(H-8)' },
@@ -244,7 +244,7 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(K-9)' },
     },
     ["Inner Horutoto Ruins"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(I-7)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(I-7)', xy = { 0.5725, 0.4206 } },
     },
     ["Jugner Forest"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-8)' },
@@ -308,19 +308,19 @@ return {
     },
     ["Lower Jeuno"] = {
         { type = 'home', label = 'Home Point #1 (E)', pos = '(G-11)', xy = { 0.4078, 0.6860 } },
-        { type = 'home', label = 'Home Point #2 (M)', pos = '(I-5)', xy = { 0.5922, 0.3157 } },
+        { type = 'home', label = 'Home Point #2 (M)', pos = '(I-7)', xy = { 0.5585, 0.4187 } },
     },
     ["Lufaise Meadows"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(E-8)', xy = { 0.3157, 0.5188 } },
     },
     ["Mamook"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(J-7)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(J-7)', xy = { 0.6553, 0.4514 } },
     },
     ["Marjami Ravine"] = {
         { type = 'home', label = 'Home Point #1', pos = '(H-7)' },
     },
     ["Maze of Shakhrami"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(C-9)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(C-9)', xy = { 0.2073, 0.5742 } },
     },
     ["Meriphataud Mountains"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(E-5)', xy = { 0.3225, 0.3328 } },
@@ -334,7 +334,7 @@ return {
         { type = 'home', label = 'Home Point #2', pos = '(F-8)', xy = { 0.3788, 0.4889 } },
     },
     ["Mhaura"] = {
-        { type = 'home', label = 'Home Point #1', pos = '(H-8)' },
+        { type = 'home', label = 'Home Point #1', pos = '(H-8)', xy = { 0.4795, 0.4821 } },
     },
     ["Misareaux Coast"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(G-5)', xy = { 0.4232, 0.3080 } },
@@ -344,8 +344,8 @@ return {
         { type = 'home', label = 'Home Point #1', pos = '(E-5)' },
     },
     ["Mount Zhayolm"] = {
-        { type = 'home',  label = 'Home Point #1',         pos = '(D-8)' },
-        { type = 'runic', label = 'Halvung Staging Point', pos = '(K-6)', zone = 'Halvung' },
+        { type = 'home',  label = 'Home Point #1',         pos = '(D-8)', xy = { 0.2295, 0.4718 } },
+        { type = 'runic', label = 'Halvung Staging Point', pos = '(K-6)', zone = 'Halvung', xy = { 0.7116, 0.3302 } },
     },
     ["Nashmau"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(G-8)' },
@@ -355,9 +355,9 @@ return {
         { type = 'home', label = 'Home Point #1', pos = '(M-9)' },
     },
     ["Norg"] = {
-        { type = 'home',  label = 'Home Point #1',     pos = '(H-9)' },
-        { type = 'home',  label = 'Home Point #2 (A)', pos = '(G-7)' },
-        { type = 'guide', label = 'Survival Guide',    pos = '(H-9)' },
+        { type = 'home',  label = 'Home Point #1',     pos = '(H-9)', xy = { 0.4923, 0.5768 } },
+        { type = 'home',  label = 'Home Point #2 (A)', pos = '(G-7)', xy = { 0.4292, 0.4155 } },
+        { type = 'guide', label = 'Survival Guide',    pos = '(H-9)', xy = { 0.5128, 0.5503 } },
     },
     ["North Gustaberg"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(D-10)' },
@@ -406,18 +406,18 @@ return {
         { type = 'home', label = 'Home Point #3 (A)', pos = '(H-10)' },
     },
     ["Port Windurst"] = {
-        { type = 'home',  label = 'Home Point #1',     pos = '(C-7)' },
-        { type = 'home',  label = 'Home Point #2 (E)', pos = '(B-4)' },
-        { type = 'home',  label = 'Home Point #3 (M)', pos = '(L-4)' },
+        { type = 'home',  label = 'Home Point #1',     pos = '(C-7)', xy = { 0.1758, 0.4283 } },
+        { type = 'home',  label = 'Home Point #2 (E)', pos = '(B-4)', xy = { 0.1468, 0.2594 } },
+        { type = 'home',  label = 'Home Point #3 (M)', pos = '(L-4)', xy = { 0.7509, 0.2381 } },
         { type = 'guide', label = 'Survival Guide',    pos = '(B-5)' },
     },
     ["Pso'Xja"] = {
         { type = 'home', label = 'Home Point #1' },
     },
     ["Qufim Island"] = {
-        { type = 'home',  label = 'Home Point #1',  pos = '(G-7)' },
-        { type = 'guide', label = 'Survival Guide', pos = '(G-6)' },
-        { type = 'unity', label = 'Unity Concord',  pos = '(I-8)' },
+        { type = 'home',  label = 'Home Point #1',  pos = '(G-7)', xy = { 0.4181, 0.4599 } },
+        { type = 'guide', label = 'Survival Guide', pos = '(G-6)', xy = { 0.4027, 0.3797 } },
+        { type = 'unity', label = 'Unity Concord',  pos = '(I-8)', xy = { 0.5606, 0.4949 } },
     },
     ["Quicksand Caves"] = {
         { type = 'home', label = 'Home Point #1', pos = '(D-5)' },
@@ -451,12 +451,12 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(I-14)' },
     },
     ["Ru'Aun Gardens"] = {
-        { type = 'home',  label = 'Home Point #1',  pos = '(H-4)' },
-        { type = 'home',  label = 'Home Point #2',  pos = '(E-7)' },
-        { type = 'home',  label = 'Home Point #3',  pos = '(F-10)' },
-        { type = 'home',  label = 'Home Point #4',  pos = '(K-7)' },
-        { type = 'home',  label = 'Home Point #5',  pos = '(J-10)' },
-        { type = 'guide', label = 'Survival Guide', pos = '(H-12)' },
+        { type = 'home',  label = 'Home Point #1',  pos = '(H-4)', xy = { 0.5009, 0.2765 } },
+        { type = 'home',  label = 'Home Point #2',  pos = '(E-7)', xy = { 0.3046, 0.4147 } },
+        { type = 'home',  label = 'Home Point #3',  pos = '(F-10)', xy = { 0.3805, 0.6451 } },
+        { type = 'home',  label = 'Home Point #4',  pos = '(K-7)', xy = { 0.6937, 0.4164 } },
+        { type = 'home',  label = 'Home Point #5',  pos = '(J-10)', xy = { 0.6212, 0.6485 } },
+        { type = 'guide', label = 'Survival Guide', pos = '(H-12)', xy = { 0.5034, 0.7150 } },
     },
     ["Ru'Lude Gardens"] = {
         { type = 'home',  label = 'Home Point #1',     pos = '(H-8)', xy = { 0.4906, 0.4932 } },
@@ -468,14 +468,14 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(E-7)' },
     },
     ["Sauromugue Champaign"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(J-10)', xy = { 0.6476, 0.6007 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(J-6)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(J-10)', xy = { 0.6493, 0.5973 } },
+        { type = 'unity', label = 'Unity Concord',  pos = '(J-6)', xy = { 0.6288, 0.3729 } },
     },
     ["Sauromugue Champaign [S]"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(K-11)' },
     },
     ["Sea Serpent Grotto"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(M-3)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(M-3)', xy = { 0.8157, 0.2099 } },
     },
     ["Selbina"] = {
         { type = 'home', label = 'Home Point #1', pos = '(I-8)', xy = { 0.5563, 0.5000 } },
@@ -519,7 +519,7 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(F-6)' },
     },
     ["The Boyahda Tree"] = {
-        { type = 'home', label = 'Home Point #1', pos = '(J-12)' },
+        { type = 'home', label = 'Home Point #1', pos = '(J-12)', xy = { 0.6084, 0.7389 } },
     },
     ["The Eldieme Necropolis"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(J-9)' },
@@ -531,7 +531,7 @@ return {
         { type = 'home', label = 'Home Point #1', pos = '(H-9)' },
     },
     ["The Sanctuary of Zi'Tah"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(H-9)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(H-9)', xy = { 0.4676, 0.5862 } },
     },
     ["The Shrine of Ru'Avitau"] = {
         { type = 'home', label = 'Home Point #1', pos = '(H-7)' },
@@ -566,13 +566,13 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(E-7)' },
     },
     ["Wajaom Woodlands"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(C-8)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(C-8)', xy = { 0.1886, 0.5043 } },
     },
     ["West Ronfaure"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-9)', xy = { 0.4283, 0.5666 } },
     },
     ["West Sarutabaruta"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(H-6)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(H-6)', xy = { 0.5017, 0.3840 } },
     },
     ["West Sarutabaruta [S]"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-5)' },
@@ -585,9 +585,9 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(K-7)' },
     },
     ["Windurst Walls"] = {
-        { type = 'home', label = 'Home Point #1',     pos = '(F-7)' },
-        { type = 'home', label = 'Home Point #2 (M)', pos = '(C-12)' },
-        { type = 'home', label = 'Home Point #3 (A)', pos = '(I-11)' },
+        { type = 'home', label = 'Home Point #1',     pos = '(F-7)', xy = { 0.3865, 0.4232 } },
+        { type = 'home', label = 'Home Point #2 (M)', pos = '(C-12)', xy = { 0.1698, 0.7705 } },
+        { type = 'home', label = 'Home Point #3 (A)', pos = '(I-11)', xy = { 0.5478, 0.6809 } },
     },
     ["Windurst Waters"] = windurst_waters,
     ["Windurst Waters [S]"] = {
@@ -595,11 +595,11 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(F-5)' },
     },
     ["Windurst Woods"] = {
-        { type = 'home', label = 'Home Point #1',     pos = '(H-9)' },
-        { type = 'home', label = 'Home Point #2 (E)', pos = '(K-10)' },
-        { type = 'home', label = 'Home Point #3 (M)', pos = '(F-7)' },
-        { type = 'home', label = 'Home Point #4 (A)', pos = '(J-12)' },
-        { type = 'home', label = 'Home Point #5',     pos = '(G-13)' },
+        { type = 'home', label = 'Home Point #1',     pos = '(H-9)', xy = { 0.5179, 0.5546 } },
+        { type = 'home', label = 'Home Point #2 (E)', pos = '(K-10)', xy = { 0.6664, 0.6451 } },
+        { type = 'home', label = 'Home Point #3 (M)', pos = '(F-7)', xy = { 0.3575, 0.4582 } },
+        { type = 'home', label = 'Home Point #4 (A)', pos = '(J-12)', xy = { 0.6152, 0.7730 } },
+        { type = 'home', label = 'Home Point #5',     pos = '(G-13)', xy = { 0.4343, 0.7850 } },
     },
     ["Xarcabard"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(H-9)', xy = { 0.5009, 0.5495 } },
@@ -609,7 +609,7 @@ return {
         { type = 'home', label = 'Home Point #1', pos = '(H-9)' },
     },
     ["Yhoator Jungle"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(I-8)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(I-8)', xy = { 0.5785, 0.5128 } },
     },
     ["Yorcia Weald"] = {
         { type = 'home', label = 'Home Point #1', pos = '(E-9)' },
@@ -618,7 +618,7 @@ return {
         { type = 'home', label = 'Home Point #1', pos = '(J-6)', xy = { 0.6160, 0.3823 } },
     },
     ["Yuhtunga Jungle"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(G-11)' },
+        { type = 'guide', label = 'Survival Guide', pos = '(G-11)', xy = { 0.4369, 0.6877 } },
     },
     ["Zeruhn Mines"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-7)', xy = { 0.5538, 0.4283 } },
