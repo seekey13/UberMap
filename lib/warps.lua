@@ -366,10 +366,10 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(F-7)' },
     },
     ["Northern San d'Oria"] = {
-        { type = 'home',  label = 'Home Point #1 (E)', pos = '(E-8)' },
-        { type = 'home',  label = 'Home Point #2',     pos = '(J-7)' },
-        { type = 'home',  label = 'Home Point #3 (M)', pos = '(K-9)' },
-        { type = 'home',  label = 'Home Point #4',     pos = '(F-5)' },
+        { type = 'home',  label = 'Home Point #1 (E)', pos = '(E-8)', xy = { 0.3106, 0.4838 } },
+        { type = 'home',  label = 'Home Point #2',     pos = '(J-7)', xy = { 0.6075, 0.4386 } },
+        { type = 'home',  label = 'Home Point #3 (M)', pos = '(K-9)', xy = { 0.7039, 0.5725 } },
+        { type = 'home',  label = 'Home Point #4',     pos = '(F-5)', xy = { 0.3831, 0.2833 } },
         { type = 'guide', label = 'Survival Guide',    pos = '(E-8)' },
     },
     ["Oldton Movalpolos"] = {
@@ -401,9 +401,9 @@ return {
         { type = 'home', label = 'Home Point #2 (M)', pos = '(F-8)', xy = { 0.3524, 0.5009 } },
     },
     ["Port San d'Oria"] = {
-        { type = 'home', label = 'Home Point #1',     pos = '(G-9)' },
-        { type = 'home', label = 'Home Point #2 (M)', pos = '(J-9)' },
-        { type = 'home', label = 'Home Point #3 (A)', pos = '(H-10)' },
+        { type = 'home', label = 'Home Point #1',     pos = '(G-9)', xy = { 0.4710, 0.5000 } },
+        { type = 'home', label = 'Home Point #2 (M)', pos = '(J-9)', xy = { 0.6067, 0.5631 } },
+        { type = 'home', label = 'Home Point #3 (A)', pos = '(H-10)', xy = { 0.5222, 0.6365 } },
     },
     ["Port Windurst"] = {
         { type = 'home',  label = 'Home Point #1',     pos = '(C-7)', xy = { 0.1758, 0.4283 } },
@@ -484,10 +484,10 @@ return {
         { type = 'unity', label = 'Unity Concord', pos = '(E-7)' },
     },
     ["Southern San d'Oria"] = {
-        { type = 'home', label = 'Home Point #1 (E)', pos = '(G-10)' },
-        { type = 'home', label = 'Home Point #2 (A)', pos = '(J-9)' },
-        { type = 'home', label = 'Home Point #3 (M)', pos = '(M-5)' },
-        { type = 'home', label = 'Home Point #4',     pos = '(E-8)' },
+        { type = 'home', label = 'Home Point #1 (E)', pos = '(G-10)', xy = { 0.4326, 0.6280 } },
+        { type = 'home', label = 'Home Point #2 (A)', pos = '(J-9)', xy = { 0.6340, 0.5794 } },
+        { type = 'home', label = 'Home Point #3 (M)', pos = '(M-5)', xy = { 0.7841, 0.3294 } },
+        { type = 'home', label = 'Home Point #4',     pos = '(E-8)', xy = { 0.3055, 0.5094 } },
     },
     ["Southern San d'Oria [S]"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(G-10)' },
