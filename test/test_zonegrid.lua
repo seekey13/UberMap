@@ -101,6 +101,111 @@ assert(G.open_sheet({ start = 2 }, sheets, nil, nil) == 2);
 assert(G.open_sheet({ start = 7 }, sheets, nil, nil) == 1);
 assert(G.open_sheet(entry, { }, nil, nil) == nil);
 
+-- Where the player stands: only a zone with exactly one sheet here can say.
+assert(G.here_key(sheets, 15) == '15_0');
+assert(G.here_key(sheets, 79) == nil, 'two sheets of 79: the map index is unknown');
+assert(G.here_key(sheets, 0) == nil and G.here_key(sheets, 200) == nil);
+
+-- The panel: grouped by sheet in tab order, data order kept inside a sheet,
+-- the rows on no sheet last, a header above each group.
+local list, on, heads = G.panel(entry, sheets, rows);
+local order = { };
+for i, row in ipairs(list) do
+    order[i] = row.label;
+end
+assert(table.concat(order) == 'agbcfde', table.concat(order));
+assert(on[1] == 1 and on[3] == 2 and on[6] == 3 and on[7] == nil);
+assert(heads[1] == 1 and heads[3] == 2 and heads[6] == 3 and heads[7] == 4);
+assert(heads[2] == nil and heads[4] == nil);
+-- The layout indexes the panel's own list, so a marker finds its row.
+for _, m in ipairs(G.layout(entry, sheets, list, 2)) do
+    assert(on[m.index] == 2);
+end
+-- One sheet with everything on it: no headers, the tab names it.
+local one = { id = 5, sheets = { { map = 0 } } };
+local _, _, h1 = G.panel(one, G.sheets(one), { { label = 'x' }, { label = 'y' } });
+assert(next(h1) == nil);
+-- One sheet and a row on none: both groups headed, or the stray reads as on it.
+_, _, h1 = G.panel(one, G.sheets(one), { { label = 'x' }, { label = 'y', zid = 9 } });
+assert(h1[1] == 1 and h1[2] == 2);
+
+-- The editor's readout: the cell under u, v, and nothing in the border.
+assert(G.uv_ref(G.cell_uv(11, 9)) == '(K-9)');
+assert(G.uv_ref(G.cell_uv(1, 15)) == '(A-15)');
+assert(G.uv_ref(0.01, 0.5) == nil and G.uv_ref(0.5, 0.99) == nil);
+
+-- Writing a placement back: the one row's line changes, nothing else does.
+local src = table.concat({
+    '-- a comment with { a brace',
+    'local shared = {',
+    "    { type = 'home', label = 'Home Point #1', pos = '(G-7)', map = 1 },",
+    "    { type = 'home', label = 'Home Point #2', pos = '(K-11)' },  -- kept",
+    '};',
+    '',
+    'return {',
+    '    ["Zone A"] = {',
+    "        { type = 'home',  label = 'Home Point #1', pos = '(E-9)' },",
+    "        { type = 'guide', label = 'Survival Guide', pos = '(G-6)', xy = { 0.1, 0.2 } },",
+    '    },',
+    '    ["Zone B"] = shared,',
+    '    ["Zone C"] = {',
+    "        { type = 'guide', label = 'Survival Guide', pos = '(A-1)' },",
+    '    },',
+    '};',
+}, '\n') .. '\n';
+local out = G.patch_row(src, 'Zone A', { type = 'guide', label = 'Survival Guide' },
+                        nil, { 0.25, 0.5 });
+assert(out ~= nil);
+assert(out:find("label = 'Survival Guide', pos = '(G-6)', xy = { 0.2500, 0.5000 } },", 1, true),
+       'the old xy should be replaced, not added to');
+assert(select(2, out:gsub('xy =', '')) == 1);
+assert(#out == #src + 6, 'only the numbers should have grown');
+-- Through a shared list, keeping the comment after the row.
+out = G.patch_row(src, 'Zone B', { type = 'home', label = 'Home Point #2' }, 2, { 0.5, 0.75 });
+assert(out:find("pos = '(K-11)', map = 2, xy = { 0.5000, 0.7500 } },  -- kept", 1, true));
+-- A map already there is replaced, and dropped when the zone is one map.
+out = G.patch_row(src, 'Zone B', { type = 'home', label = 'Home Point #1' }, nil, { 0.5, 0.5 });
+assert(out:find("pos = '(G-7)', xy = { 0.5000, 0.5000 } },", 1, true));
+-- The row is looked for inside its own key's block and nowhere else.
+out = G.patch_row(src, 'Zone C', { type = 'guide', label = 'Survival Guide' }, nil, { 0.1, 0.1 });
+assert(out:find("pos = '(A-1)', xy = { 0.1000, 0.1000 } },", 1, true));
+assert(out:find("pos = '(G-6)', xy = { 0.1, 0.2 } },", 1, true), 'Zone A was touched');
+assert(G.patch_row(src, 'Zone C', { type = 'home', label = 'Home Point #1' }) == nil);
+assert(G.patch_row(src, 'Zone D', { type = 'home', label = 'Home Point #1' }) == nil);
+-- CRLF in, CRLF out.
+local crlf = src:gsub('\n', '\r\n');
+out = G.patch_row(crlf, 'Zone A', { type = 'home', label = 'Home Point #1' }, nil, { 0.5, 0.5 });
+assert(out ~= nil and not out:find('[^\r]\n'));
+-- And the real file: every row in it can be found again by the key it is under.
+local real = assert(io.open('lib/warps.lua', 'rb')):read('*a');
+for zone, list2 in pairs(WARPS) do
+    for _, row in ipairs(list2) do
+        assert(G.patch_row(real, zone, row, nil, { 0.5, 0.5 }) ~= nil,
+               ('%s: %q cannot be written back'):format(zone, row.label));
+    end
+end
+
+-- The span: replaced where it is set, put in after the id where it is not.
+local zsrc = table.concat({
+    'return {',
+    '    zones = {',
+    '        ["Zone A"] = { id = 79, span = 120, sheets = {',
+    '        ["Zone B"] = { id = 238, start = 1, sheets = {',
+    '    },',
+    '};',
+}, '\n') .. '\n';
+out = G.patch_span(zsrc, 'Zone A', 141.6);
+assert(out:find('["Zone A"] = { id = 79, span = 142, sheets = {', 1, true));
+out = G.patch_span(zsrc, 'Zone B', 90);
+assert(out:find('["Zone B"] = { id = 238, span = 90, start = 1, sheets = {', 1, true));
+assert(G.patch_span(zsrc, 'Zone C', 90) == nil);
+local zreal = assert(io.open('lib/zonemaps.lua', 'rb')):read('*a');
+for label in pairs(ZM.zones) do
+    local patched = assert(G.patch_span(zreal, label, 133));
+    local data = assert((loadstring or load)(patched))();
+    assert(data.zones[label].span == 133, label);
+end
+
 -- Every grid reference in warps.lua parses and lands inside the map.
 local refs = 0;
 for zone, list in pairs(WARPS) do
@@ -114,6 +219,11 @@ for zone, list in pairs(WARPS) do
         assert(row.map == nil or (type(row.map) == 'number' and row.map >= 0
                                   and row.map == math.floor(row.map)),
                ('%s[%d]: bad map %q'):format(zone, i, tostring(row.map)));
+        -- The editor's exact spot, when it has set one: u, v across the art.
+        assert(row.xy == nil or (type(row.xy) == 'table' and #row.xy == 2
+                                 and row.xy[1] >= 0 and row.xy[1] <= 1
+                                 and row.xy[2] >= 0 and row.xy[2] <= 1),
+               ('%s[%d]: bad xy'):format(zone, i));
     end
 end
 assert(refs > 200);
@@ -187,7 +297,31 @@ assert(sheet_of('North Windurst Waters', 'Home Point #3') == '238_2');
 assert(sheet_of('South Windurst Waters', 'Home Point #1 (E)') == '238_1');
 assert(sheet_of('Konschtat Highlands', 'Conflux #4') == '15_0');
 assert(sheet_of('Konschtat Highlands', 'Unity Concord') == '108_0');
+-- And the multi-map zones past the pilot, each picked by the numbered crystal
+-- or icon drawn at the row's grid reference.
+assert(sheet_of('Tavnazian Safehold', 'Home Point #1') == '26_2');
+assert(sheet_of('Tavnazian Safehold', 'Home Point #2') == '26_3');
+assert(sheet_of('Tavnazian Safehold', 'Home Point #3') == '26_1');
+assert(sheet_of('Tavnazian Safehold', 'Survival Guide') == '26_2');
+assert(sheet_of('Arrapago Reef', 'Survival Guide') == '54_1');
+assert(sheet_of('Arrapago Reef', 'Ilrusi Atoll Staging Point') == '54_10');
+assert(sheet_of('Castle Zvahl Keep', 'Home Point #1') == '162_4');
+
+-- The art ships with the addon now, so a sheet listed with no file behind it
+-- is a mistake, not a zone still waiting for art: it would drop its tab and
+-- strand its rows under "Not on these maps".
+local files = 0;
+for label, e in pairs(ZM.zones) do
+    for _, s in ipairs(G.sheets(e, ZM.grid)) do
+        local path = ('assets/%s/%s'):format(ZM.dir, s.file);
+        local f = io.open(path, 'rb');
+        assert(f, ('zonemaps: %q sheet %s has no art at %s'):format(label, s.key, path));
+        assert(f:read(8) == '\137PNG\r\n\26\n', ('%s is not a PNG'):format(path));
+        f:close();
+        files = files + 1;
+    end
+end
 assert(G.open_sheet(ZM.zones['South Windurst Waters'],
                     G.sheets(ZM.zones['South Windurst Waters'])) == 2);
 
-print(('test_zonegrid: ok (%d grid references, %d zone map entries)'):format(refs, entries));
+print(('test_zonegrid: ok (%d grid references, %d zone map entries, %d sheets of art)'):format(refs, entries, files));

@@ -895,6 +895,11 @@ local ui = T{
     -- What imgui.SetWindowFontScale is handed to draw the map's text at
     -- cfg.font_px, resolved once at the top of a frame rather than per label.
     font_scale  = 1.0,
+    -- The zone map on screen, or nil while it is the world map.  Shaped and
+    -- stepped by the ZONES functions above draw_map, which say what is in it.
+    -- There is no level kept beside it, the same way there is none for the
+    -- gamepad's tiers: being in a zone is this being set.
+    zone        = nil,
 };
 ui.font_px[1] = cfg.font_px;
 for _, row in ipairs(SCALE.rows) do
@@ -1478,6 +1483,14 @@ local function icon_visible(ic)
     if (z == nil) then
         return false;
     end
+    -- A zone map takes the world's markers off once its art has begun to fade
+    -- in, and gives them back once it has faded out again: its own markers are
+    -- what is on it, and the world's would sit on top of them at nonsense
+    -- spots.  Through here rather than in the draw, so the pad's list and the
+    -- editor's hit test lose them with it.
+    if (ui.zone ~= nil and ui.zone.a > 0) then
+        return false;
+    end
     if (ic.time ~= ui.time) then
         return false;
     end
@@ -1693,7 +1706,26 @@ load_warps();
 * world map.  One table rather than a handful of locals, for the reason SCALE
 * is one: the chunk is near Lua's 200-local ceiling.
 --]]
-local ZONES = { data = nil, cache = { }, tex = { }, HALF = 1024 };
+local ZONES = {
+    data = nil, cache = { }, HALF = 1024,
+    -- Zone textures by asset path, as { tex, w, h, used }: w and h are the
+    -- file's own size, and used the frame it was last drawn on.  At most KEEP
+    -- are held; see ZONES.texture.
+    tex = { }, KEEP = 4, frame = 0,
+    -- Set by the Full Size switch, and acted on at the head of the next frame.
+    stale = false,
+    GLIDE = 0.45,  -- seconds a glide into or out of a zone takes
+    XFADE = 0.2,   -- seconds a tab switch crossfades over
+    DWELL = 0.15,  -- seconds a point is hovered before its art starts loading
+    -- The point hovered, since when, for DWELL, and which of its sheets have
+    -- been asked for while it has been.
+    hover = nil, hover_at = 0, hover_tried = { },
+    -- Label -> key of the sheet last looked at, so a zone opens where it was
+    -- left.  For the session only.
+    last = { },
+    -- The label whose span the editor's slider moved, until it is written.
+    span_dirty = nil,
+};
 
 --[[
 * The size a zone texture is created at, for D3DX: the file's own when Full
@@ -1736,7 +1768,10 @@ function ZONES.get(label)
         local entry  = data.zones[label];
         local sheets = T{};
         for _, s in ipairs(zg.sheets(entry, data.grid)) do
-            s.path = ('%s/assets/%s/%s'):fmt(addon.path, data.dir or 'zones', s.file);
+            -- The path under assets/, which is what load_asset takes, and the
+            -- whole of it, which is what the check below opens.
+            s.asset = ('%s/%s'):fmt(data.dir or 'zones', s.file);
+            s.path  = ('%s/assets/%s'):fmt(addon.path, s.asset);
             local f = io.open(s.path, 'rb');
             if (f ~= nil) then
                 f:close();
@@ -2371,6 +2406,10 @@ local function set_time(time)
         return;
     end
     ui.time  = time;
+    -- A zone map is a place on the map being left, so it goes with the view.
+    -- Dropped outright rather than glided out of: the view is reset below and
+    -- there is nothing left on screen to glide across.
+    ui.zone  = nil;
     -- The query is kept, but the view it was framed for belongs to the map
     -- being left.  Forgetting what it was framed for reframes it on the map
     -- being arrived at, instead of landing at cover with the other map's
@@ -2772,6 +2811,15 @@ function nav.act(act, view_w, view_h)
         return;
     end
 
+    -- A zone map is a tier of its own, under the zone point it was gone into:
+    -- the D-pad walks its markers, A sends, B comes back out to the world and
+    -- LB and RB step its tabs.  Its panel is always up while it is, so the
+    -- warp list's own handling below never sees it.
+    if (ui.zone ~= nil) then
+        ZONES.act(act, view_w, view_h);
+        return;
+    end
+
     -- The innermost tier first: with a warp list open it is what every press
     -- is for, and the markers underneath are not to move about behind it.
     -- The rows the panel is showing, or nil while it is shut: the same call
@@ -2846,6 +2894,11 @@ function nav.act(act, view_w, view_h)
                 ui.gp_icon = nil;
             end
         else
+            -- A zone with a map of its own glides into it, the same as a
+            -- click does.  The selection moves onto its markers once it lands.
+            if (ZONES.enter(ic, view_w, view_h)) then
+                return;
+            end
             -- A zone nothing warps to leaves the panel shut rather than
             -- opening an empty one, the same test the click makes.  Opened
             -- from the pad, so the top row is lit and A would send it.
@@ -2924,9 +2977,14 @@ function nav.pump(view_w, view_h)
     -- its marker is lit before it is pressed: on opening, and again on the
     -- frame A frames a nation and drops the selection that framed it.  Only
     -- where nothing is lit already, so the wheel and the mouse move the view
-    -- without the selection chasing them.
-    if (ui.gp_active and ui.gp_icon == nil) then
-        nav.focus(view_w, view_h);
+    -- without the selection chasing them.  On a zone map it is a marker's row
+    -- that is lit rather than a point, and ZONES.seat leaves a lit one alone.
+    if (ui.gp_active) then
+        if (ui.zone ~= nil) then
+            ZONES.seat(view_w, view_h);
+        elseif (ui.gp_icon == nil) then
+            nav.focus(view_w, view_h);
+        end
     end
 end
 
@@ -3799,8 +3857,22 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
     -- else so it lands on top of it.  Rows are read out in the order the
     -- data gives them, and clicking one sends its /uw.  No title row: the
     -- marker it hangs off already names the zone.
+    --
+    -- On a zone map it is that zone's own panel instead: docked under the tabs
+    -- rather than hung off a marker, grouped under a header per sheet, and tied
+    -- to the markers on the art -- a row under the cursor lights its marker,
+    -- and the marker under the cursor lights its row.
     if (ui.warp ~= nil) then
-        local rows = warp_rows(ui.warp.label);
+        local zone = (ui.zone ~= nil and ui.zone.ic == ui.warp) and ui.zone or nil;
+        local rows, on, heads;
+        if (zone ~= nil) then
+            rows, on, heads = ZONES.rows(zone);
+            zone.row_hot = nil;
+            zone.row_y   = { };
+        else
+            rows = warp_rows(ui.warp.label);
+        end
+        heads = heads or { };
         if (rows == nil) then
             -- the toggles emptied it while it was open
             ui.warp   = nil;
@@ -3831,17 +3903,36 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
             local pos_x = lab_x + labw + POPUP_PAD;
             local w     = ((posw > 0) and (pos_x + posw) or (lab_x + labw))
                           + POPUP_PAD;
-            local h = pitch * #rows;
+            -- Where each row starts below the panel's top.  A sheet's header
+            -- takes a row's height of its own, above the first row on it.
+            local ys, y = { }, 0;
+            for i = 1, #rows do
+                if (heads[i] ~= nil) then
+                    y = y + pitch;
+                    w = math.max(w, ZONES.head_w(zone, heads[i]) + POPUP_PAD * 4);
+                end
+                ys[i] = y;
+                y = y + pitch;
+            end
+            local h = y;
 
-            -- Hung under the marker and clamped both ways, so a point near
-            -- an edge does not push the panel off the viewport.
-            local half = SCALE.px(ui.warp) / 2;
-            local px = mm.clamp_box(
-                mm.to_screen(ui.warp.x, ui.pan_x, ui.zoom, origin_x) - w / 2,
-                w, origin_x, view_w);
-            local py = mm.clamp_box(
-                mm.to_screen(ui.warp.y, ui.pan_y, ui.zoom, origin_y) + half + POPUP_GAP,
-                h, origin_y, view_h);
+            local px, py;
+            if (zone ~= nil) then
+                -- Docked down the left under the tabs, where it stays: the
+                -- view moves under it and the markers are what move.
+                px = origin_x + UI_MARGIN;
+                py = mm.clamp_box(origin_y + (zone.dock_y or 0), h, origin_y, view_h);
+            else
+                -- Hung under the marker and clamped both ways, so a point
+                -- near an edge does not push the panel off the viewport.
+                local half = SCALE.px(ui.warp) / 2;
+                px = mm.clamp_box(
+                    mm.to_screen(ui.warp.x, ui.pan_x, ui.zoom, origin_x) - w / 2,
+                    w, origin_x, view_w);
+                py = mm.clamp_box(
+                    mm.to_screen(ui.warp.y, ui.pan_y, ui.zoom, origin_y) + half + POPUP_GAP,
+                    h, origin_y, view_h);
+            end
             -- Kept for the pad: Y hangs the favorites menu off the lit row,
             -- and the row's place on screen is this corner plus its pitch.
             ui.warp_px, ui.warp_py, ui.warp_pitch = px, py, pitch;
@@ -3858,7 +3949,14 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
             -- can be hung under it rather than over it.
             local hot_row, hot_any, hot_lock, hot_ry = nil, nil, nil, nil;
             for i, r in ipairs(rows) do
-                local ry = py + pitch * (i - 1);
+                local ry = py + ys[i];
+                if (heads[i] ~= nil) then
+                    st.heading(pdl, px + POPUP_PAD * 2, ry - pitch / 2,
+                               ZONES.name(zone, heads[i]), w - POPUP_PAD * 4);
+                end
+                if (zone ~= nil) then
+                    zone.row_y[i] = ry;
+                end
                 -- A row only travels from the kind of NPC the player is
                 -- stood at, so one of another kind is drawn dim and takes
                 -- no hover or press.  Listed rather than dropped: the row
@@ -3890,6 +3988,15 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
                     hot_any  = r;
                     hot_ry   = ry;
                     hot_lock = (not known) and LOCK_TIP[r.type] or nil;
+                    -- The marker this row stands for lights next frame.  A
+                    -- row on another sheet brings that tab forward first, so
+                    -- the marker it lights is one on screen.
+                    if (zone ~= nil) then
+                        zone.row_hot = i;
+                        if (on[i] ~= nil and on[i] ~= zone.si) then
+                            ZONES.sheet(on[i]);
+                        end
+                    end
                 end
                 -- The gamepad's landing, lit while the pad is what is
                 -- driving the map, the way the favorites widget lights its own
@@ -3898,7 +4005,11 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
                 -- the accent's ground and bar and takes no hover on top.
                 local pointed = live and known and over;
                 local chosen  = ui.gp_active and i == ui.gp_row;
-                st.row(pdl, '##ubermap_warps.' .. i, px, ry, w, pitch, chosen, pointed);
+                -- The marker under the cursor wears its row the hover band,
+                -- live or not: it says which row it is, not that it will go.
+                local linked  = zone ~= nil and zone.hot_i == i;
+                st.row(pdl, '##ubermap_warps.' .. i, px, ry, w, pitch, chosen,
+                       pointed or linked);
                 if (pointed) then
                     hot_row = r;
                 end
@@ -3960,7 +4071,11 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
             -- under it as a click landing outside the panel's rect.
             if (imgui.IsMouseClicked(0) and ui.ctx == nil) then
                 if (not warp_hot) then
-                    ui.warp = nil;
+                    -- A docked panel stays put: a click off it is for the
+                    -- zone's markers, or the start of a pan.
+                    if (zone == nil) then
+                        ui.warp = nil;
+                    end
                 elseif (hot_row ~= nil) then
                     local cmd = warp_cmd(ui.warp.label, hot_row);
                     if (cmd ~= nil) then
@@ -4067,6 +4182,807 @@ local function draw_ctx_menu(origin_x, origin_y, view_w, view_h, mouse_x, mouse_
 end
 
 --[[
+* ---------------------------------------------------------------------------
+* Zone maps on screen.
+* ---------------------------------------------------------------------------
+*
+* A zone map is drawn inside the world map rather than in place of it: its art
+* is a quad centred on the zone's own point, its span of world pixels wide, and
+* the view stays in world-map pixels the whole time.  Going in is one glide on
+* that one canvas -- mm.glide's eased log zoom -- with the art fading in over
+* the last of it, and coming out is the same glide played back to the zone's
+* group.  The plan and its decisions are docs/superpowers/plans/
+* 2026-11-20-zone-map-zoom.md.
+*
+* ui.zone is the whole of the state, and nil while the world map is on screen:
+*   ic, label - the point gone into, and its label
+*   z         - ZONES.get's { entry, sheets, span } for it
+*   si        - the sheet shown, by index into z.sheets
+*   prev, xf  - the sheet a tab switch is fading out of, and when it began
+*   t         - how far in, 0 (world) to 1 (zone)
+*   dir       - 1 gliding in, -1 gliding out, 0 settled
+*   at        - os.clock() the glide began
+*   from, to  - the glide's two ends, each { cx, cy, zoom }
+*   a         - the art's alpha this frame, which follows t
+* and what one frame leaves for the next: the markers drawn (marks), the panel
+* row the marker under the cursor stands for (hot_i), the marker a panel row
+* under the cursor stands for (row_hot), where each panel row sat (row_y),
+* where the panel docks (dock_y), the marker pressed (press) and the row the
+* editor is dragging (moving).
+*
+* Down here rather than beside the table, so the warp rows, the loaders and
+* the zooms these call are in scope.
+--]]
+
+--[[
+* A sheet's art as a texture, and the file's own width and height, loading it
+* the first time it is asked for.  At most KEEP are held: past that the one
+* drawn least recently goes first, and never one drawn this frame, whose draw
+* is still waiting to be rendered with it.  A file that will not load is kept
+* as a failure, so it is not decoded again every frame.
+--]]
+function ZONES.texture(s)
+    local e = ZONES.tex[s.asset];
+    if (e == nil) then
+        local n, old = 0, nil;
+        for k, v in pairs(ZONES.tex) do
+            if (v.tex ~= nil) then
+                n = n + 1;
+                if (v.used < ZONES.frame
+                    and (old == nil or v.used < ZONES.tex[old].used)) then
+                    old = k;
+                end
+            end
+        end
+        if (n >= ZONES.KEEP and old ~= nil) then
+            -- gc_safe_release frees it on collection, which is why the
+            -- collect is asked for rather than left to whenever.
+            ZONES.tex[old] = nil;
+            collectgarbage();
+        end
+        local size = ZONES.size();
+        local tex, w, h = load_asset(s.asset, size, size);
+        e = { tex = tex, w = tonumber(w) or 1, h = tonumber(h) or 1, used = 0 };
+        ZONES.tex[s.asset] = e;
+    end
+    e.used = ZONES.frame;
+    return e.tex, e.w, e.h;
+end
+
+--[[
+* Loads one sheet of z that is not loaded and not in 'tried', 'first' ahead of
+* the rest, and no more than one a call: each is a decode the frame waits on.
+* 'tried' is kept by the caller for as long as it keeps asking, so a zone of
+* more sheets than KEEP loads each once rather than evicting one to load
+* another every frame.
+--]]
+function ZONES.load_one(z, first, tried)
+    local order = { z.sheets[first or 1] };
+    for _, s in ipairs(z.sheets) do
+        table.insert(order, s);
+    end
+    for _, s in ipairs(order) do
+        if (ZONES.tex[s.asset] == nil and not tried[s.asset]) then
+            tried[s.asset] = true;
+            ZONES.texture(s);
+            return;
+        end
+    end
+end
+
+-- ImGui's white at alpha a, as the tint that leaves the art's colours alone.
+function ZONES.tint(a)
+    return math.floor(mm.clamp(a, 0, 1) * 255 + 0.5) * 0x1000000 + 0xFFFFFF;
+end
+
+-- The key of the sheet the player stands on, as far as the zone id says.
+function ZONES.here(z)
+    return zg.here_key(z.sheets, ui.near_zid);
+end
+
+--[[
+* The zone's quad, in world pixels: centred on its point, span wide, and as
+* tall as the sheet's art is for that width.  Sheets of one zone share it.
+--]]
+function ZONES.rect(zone)
+    local e = ZONES.tex[zone.z.sheets[zone.si].asset];
+    local aspect = (e ~= nil and e.tex ~= nil) and (e.w / e.h) or 1;
+    return mm.zone_rect(zone.ic.x, zone.ic.y, zone.z.span, aspect);
+end
+
+-- The view as { cx, cy, zoom }, which is what a glide runs between, and back.
+function ZONES.view(view_w, view_h)
+    return { cx = mm.centre_of(ui.pan_x, ui.zoom, view_w),
+             cy = mm.centre_of(ui.pan_y, ui.zoom, view_h), zoom = ui.zoom };
+end
+
+function ZONES.put(v, view_w, view_h)
+    ui.zoom  = v.zoom;
+    ui.pan_x = mm.pan_for(v.cx, v.zoom, view_w);
+    ui.pan_y = mm.pan_for(v.cy, v.zoom, view_h);
+end
+
+--[[
+* How far in the zone tier lets the view go: two screen pixels to a pixel of
+* the zone's art, the way MAX_ZOOM is two to a pixel of the world's, and never
+* short of the zoom that fits the whole of it.  Taken from the file's own size,
+* so the Full Size switch changes how sharp the art is and not how far it goes.
+--]]
+function ZONES.cap(zone, view_w, view_h)
+    local r = ZONES.rect(zone);
+    local e = ZONES.tex[zone.z.sheets[zone.si].asset];
+    local w = (e ~= nil and e.tex ~= nil) and e.w or 2048;
+    return math.max(MAX_ZOOM * w / (r.x1 - r.x0), mm.rect_fit(r, view_w, view_h));
+end
+
+-- A sheet's name on its tab and its header.  si past the last sheet is the
+-- group of rows that are on none of them.
+function ZONES.name(zone, si)
+    local s = zone.z.sheets[si];
+    if (s == nil) then
+        return 'Not on these maps';
+    end
+    return s.name or ((s.zone == zone.z.entry.id) and zone.label) or s.key;
+end
+
+-- The width a sheet's header takes in the panel: spaced capitals, then room
+-- for some of the rule that runs on after them.
+function ZONES.head_w(zone, si)
+    local st   = ui.style;
+    local name = ZONES.name(zone, si):upper();
+    return st.measure(name, 'semi_italic', st.S(st.SMALL))
+           + #name * math.max(1, st.S(1.2)) + st.S(24);
+end
+
+--[[
+* The zone's warp rows as its panel lists them, which is the order everything
+* on the zone map indexes them by: see zonegrid.panel.  nil when the toggles
+* have left none.
+--]]
+function ZONES.rows(zone)
+    local rows = warp_rows(zone.label);
+    if (rows == nil) then
+        return nil;
+    end
+    return zg.panel(zone.z.entry, zone.z.sheets, rows);
+end
+
+--[[
+* Starts a zone's art loading when its point has been hovered, or lit by the
+* pad, for DWELL: by the time it is clicked the decode is done, and passing
+* over a point on the way somewhere else costs nothing.
+--]]
+function ZONES.preload(ic)
+    if (ui.zone ~= nil) then
+        return;
+    end
+    local label = (ic ~= nil) and ic.label or nil;
+    if (label ~= ZONES.hover) then
+        ZONES.hover, ZONES.hover_at, ZONES.hover_tried = label, os.clock(), { };
+        return;
+    end
+    if (label == nil or os.clock() - ZONES.hover_at < ZONES.DWELL) then
+        return;
+    end
+    local z = ZONES.get(label);
+    if (z ~= nil) then
+        ZONES.load_one(z, zg.open_sheet(z.entry, z.sheets, ZONES.here(z), ZONES.last[label]),
+                       ZONES.hover_tried);
+    end
+end
+
+--[[
+* Glides into a point's zone map.  Answers false, and changes nothing, when the
+* point has no art or its art will not load: the caller opens the warp list on
+* the world map instead, as it always has.
+--]]
+function ZONES.enter(ic, view_w, view_h)
+    local z = (ic ~= nil) and ZONES.get(ic.label) or nil;
+    if (z == nil) then
+        return false;
+    end
+    local si = zg.open_sheet(z.entry, z.sheets, ZONES.here(z), ZONES.last[ic.label]) or 1;
+    -- The art is what the glide lands on, so it is loaded now if hovering did
+    -- not get to it.
+    if (ZONES.texture(z.sheets[si]) == nil) then
+        return false;
+    end
+    local zone = { ic = ic, label = ic.label, z = z, si = si,
+                   t = 0, dir = 1, at = os.clock(), a = 0 };
+    zone.from = ZONES.view(view_w, view_h);
+    local r = ZONES.rect(zone);
+    zone.to = { cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2,
+                zoom = mm.rect_fit(r, view_w, view_h) };
+    ui.zone   = zone;
+    -- The panel docks once the glide lands; nothing is lit or pressed on the
+    -- way there.
+    ui.warp   = nil;
+    ui.gp_row = nil;
+    ui.press  = nil;
+    ui.ctx    = nil;
+    ZONES.last[ic.label] = z.sheets[si].key;
+    return true;
+end
+
+--[[
+* Glides back out, to the zone's group framed the way a click on its region
+* marker frames it -- which is also where B goes on out from.  Only from a zone
+* that has landed: half a glide in has nowhere sensible to reverse from.
+--]]
+function ZONES.leave(view_w, view_h)
+    local zone = ui.zone;
+    if (zone == nil or zone.dir ~= 0) then
+        return;
+    end
+    local here = ZONES.view(view_w, view_h);
+    if (not zoom_to_group(zone.ic.group, view_w, view_h)) then
+        zoom_to_map(view_w, view_h);
+    end
+    zone.from = ZONES.view(view_w, view_h);
+    zone.to   = here;
+    ZONES.put(here, view_w, view_h);
+    zone.dir, zone.at = -1, os.clock();
+    zone.moving = nil;
+    ui.moving   = false;
+    ui.warp, ui.ctx, ui.gp_row = nil, nil, nil;
+end
+
+-- Off the zone map at once, with no glide: for a search, which reframes the
+-- world under it.
+function ZONES.quit()
+    if (ui.zone ~= nil) then
+        ui.zone, ui.warp, ui.gp_row, ui.moving = nil, nil, nil, false;
+    end
+end
+
+-- Brings sheet si forward, crossfading from the one it replaces.
+function ZONES.sheet(si)
+    local zone = ui.zone;
+    if (zone == nil or si == zone.si or zone.z.sheets[si] == nil) then
+        return;
+    end
+    zone.prev, zone.xf, zone.si = zone.si, os.clock(), si;
+    zone.marks = nil;
+    ZONES.last[zone.label] = zone.z.sheets[si].key;
+    -- A lit row left behind on the other sheet would light nothing here.
+    local _, on = ZONES.rows(zone);
+    if (ui.gp_row ~= nil and (on == nil or on[ui.gp_row] ~= si)) then
+        ui.gp_row = nil;
+    end
+end
+
+--[[
+* One frame of the zone tier, ahead of everything that reads the view: steps a
+* glide, lands it, and keeps the docked panel up.  Answers the zoom ceiling the
+* tier allows, or nil on the world map, where MAX_ZOOM is it.
+--]]
+function ZONES.step(view_w, view_h)
+    ZONES.frame = ZONES.frame + 1;
+    -- The Full Size switch's drop, held to here: at the head of a frame
+    -- nothing drawn since the last render can still be using what it frees.
+    if (ZONES.stale) then
+        ZONES.stale = false;
+        ZONES.tex   = { };
+        collectgarbage();
+    end
+    local zone = ui.zone;
+    if (zone == nil) then
+        return nil;
+    end
+    if (zone.dir ~= 0) then
+        local k = (os.clock() - zone.at) / ZONES.GLIDE;
+        zone.t = (zone.dir > 0) and math.min(1, k) or math.max(0, 1 - k);
+        local cx, cy, zoom = mm.glide(zone.from, zone.to, zone.t);
+        ZONES.put({ cx = cx, cy = cy, zoom = zoom }, view_w, view_h);
+        if (zone.dir > 0 and zone.t >= 1) then
+            zone.dir = 0;
+        elseif (zone.dir < 0 and zone.t <= 0) then
+            -- Out.  The pad lands on the point it came out of, one A from
+            -- going back in, and B goes on out to the whole map from there
+            -- with the region marker lit.
+            ui.zone    = nil;
+            ui.gp_icon = zone.ic;
+            if (ui.gp_from == nil) then
+                for _, o in ipairs(ICONS) do
+                    if (OVERVIEW[o.group] and o.label == zone.ic.group
+                        and o.time == ui.time) then
+                        ui.gp_from = o;
+                        break;
+                    end
+                end
+            end
+            return nil;
+        end
+    end
+    zone.a = mm.fade(zone.t);
+    if (zone.dir == 0) then
+        -- Re-asserted every frame rather than set once: sending a warp closes
+        -- the panel with the map, and the map reopens on the zone it was on.
+        ui.warp = zone.ic;
+        -- The other sheets, one a frame, so a tab is ready before it is
+        -- pressed rather than decoded on the press.
+        zone.tried = zone.tried or { };
+        ZONES.load_one(zone.z, zone.si, zone.tried);
+    end
+    return ZONES.cap(zone, view_w, view_h);
+end
+
+-- The wheel's half of leaving: zoomed out past ZONE_LEAVE of the zoom that
+-- fits the art, the zone lets go and the glide plays out.
+function ZONES.hold(view_w, view_h)
+    local zone = ui.zone;
+    if (zone == nil or zone.dir ~= 0) then
+        return;
+    end
+    local fit = mm.rect_fit(ZONES.rect(zone), view_w, view_h);
+    if (not mm.zone_hold(true, ui.zoom, fit)) then
+        ZONES.leave(view_w, view_h);
+    end
+end
+
+-- Keeps the middle of the view on the art, so a drag cannot lose the zone
+-- out in the blur of the world map at a zoom it was never drawn for.
+function ZONES.clamp(view_w, view_h)
+    local zone = ui.zone;
+    if (zone == nil or zone.dir ~= 0) then
+        return;
+    end
+    local r = ZONES.rect(zone);
+    ZONES.put({ cx = mm.clamp(mm.centre_of(ui.pan_x, ui.zoom, view_w), r.x0, r.x1),
+                cy = mm.clamp(mm.centre_of(ui.pan_y, ui.zoom, view_h), r.y0, r.y1),
+                zoom = ui.zoom }, view_w, view_h);
+end
+
+--[[
+* The art, over the world map and under everything else.  The world around it
+* steps back behind a shade, so the zone reads as what is being looked at.  On
+* a tab switch the old sheet stays under the new one until it has faded in.
+--]]
+function ZONES.draw(origin_x, origin_y, view_w, view_h)
+    local zone = ui.zone;
+    if (zone == nil or zone.a <= 0) then
+        return;
+    end
+    local dl = imgui.GetWindowDrawList();
+    local r  = ZONES.rect(zone);
+    local x0 = mm.to_screen(r.x0, ui.pan_x, ui.zoom, origin_x);
+    local y0 = mm.to_screen(r.y0, ui.pan_y, ui.zoom, origin_y);
+    local x1 = mm.to_screen(r.x1, ui.pan_x, ui.zoom, origin_x);
+    local y1 = mm.to_screen(r.y1, ui.pan_y, ui.zoom, origin_y);
+
+    -- The shade, as four bands round the quad, each held inside the viewport:
+    -- a band turned inside out by a quad past the edge would fill over the art.
+    local shade = ui.style.u32('#000000', 0.45 * zone.a);
+    local vx0, vy0 = origin_x, origin_y;
+    local vx1, vy1 = origin_x + view_w, origin_y + view_h;
+    local cy0, cy1 = mm.clamp(y0, vy0, vy1), mm.clamp(y1, vy0, vy1);
+    for _, b in ipairs({ { vx0, vy0, vx1, cy0 }, { vx0, cy1, vx1, vy1 },
+                         { vx0, cy0, mm.clamp(x0, vx0, vx1), cy1 },
+                         { mm.clamp(x1, vx0, vx1), cy0, vx1, cy1 } }) do
+        if (b[3] > b[1] and b[4] > b[2]) then
+            dl:AddRectFilled({ b[1], b[2] }, { b[3], b[4] }, shade);
+        end
+    end
+
+    local k = 1;
+    if (zone.prev ~= nil) then
+        k = mm.clamp((os.clock() - zone.xf) / ZONES.XFADE, 0, 1);
+    end
+    for _, layer in ipairs({ { zone.prev, zone.a }, { zone.si, zone.a * k } }) do
+        local s = (layer[1] ~= nil) and zone.z.sheets[layer[1]] or nil;
+        local tex = (s ~= nil) and ZONES.texture(s) or nil;
+        if (tex ~= nil and layer[2] > 0) then
+            dl:AddImage(tonumber(ffi.cast('uint32_t', tex)), { x0, y0 }, { x1, y1 },
+                        { 0, 0 }, { 1, 1 }, ZONES.tint(layer[2]));
+        end
+    end
+    if (k >= 1) then
+        zone.prev = nil;
+    end
+    dl:AddRect({ x0, y0 }, { x1, y1 }, ui.style.u32('#000000', 0.6 * zone.a),
+               0, ImDrawCornerFlags_All, 1);
+end
+
+-- Sends a row's warp, if it is one that can travel: the same two tests the
+-- panel colours the row on and nav.act gates the pad's A on.
+function ZONES.send(zone, row)
+    if (row ~= nil and row.type == ui.near_kind
+        and (row.zid == nil or row.zid == ui.near_zid)
+        and warp_known(zone.label, row)) then
+        local cmd = warp_cmd(zone.label, row);
+        if (cmd ~= nil) then
+            send_cmd(cmd);
+        end
+    end
+end
+
+--[[
+* The warp markers on the sheet shown, and the mouse's way with them: let go on
+* the marker pressed to send its warp, the way a world point opens on release
+* so a drag that starts on one still pans, and right-click for the favorites
+* menu.  Each is its type's icon at the Points scale, the same size at every
+* zoom, on a dark disc so it reads over any colour of map, and ringed the way
+* its row is coloured: rose for a destination never registered, teal for one
+* on the favorites.  One not in reach of the NPC stood at is drawn faded.
+*
+* Lit -- grown, ringed in the accent and labelled -- is the marker under the
+* cursor or the one whose row is, or with the pad driving the pad's row only.
+--]]
+function ZONES.markers(origin_x, origin_y, view_w, view_h, over_map)
+    local zone = ui.zone;
+    if (zone == nil) then
+        return;
+    end
+    zone.marks, zone.hot_i = nil, nil;
+    local rows = (zone.dir == 0) and ZONES.rows(zone) or nil;
+    if (rows == nil) then
+        return;
+    end
+    local st = ui.style;
+    local dl = imgui.GetWindowDrawList();
+    local mouse_x, mouse_y = imgui.GetMousePos();
+    local r    = ZONES.rect(zone);
+    local half = SCALE.px(zone.ic) / 2;
+    local marks = zg.layout(zone.z.entry, zone.z.sheets, rows, zone.si);
+    local hot, lit = nil, nil;
+    local veto = ui.warp_hot or ui.ctx_hot;
+    for _, m in ipairs(marks) do
+        local wx, wy = mm.uv_to_world(r, m.u, m.v);
+        -- Rows sharing a spot ring round it in screen pixels, so each can be
+        -- pointed at whatever the zoom.
+        local fx, fy = zg.fan(m.fan_i, m.fan_n, half * 1.25);
+        m.cx = mm.to_screen(wx, ui.pan_x, ui.zoom, origin_x) + fx;
+        m.cy = mm.to_screen(wy, ui.pan_y, ui.zoom, origin_y) + fy;
+        -- Where the pad steps between them: where they are drawn, in world
+        -- pixels, so a fanned pair are two places rather than one.
+        m.x, m.y = wx + fx / ui.zoom, wy + fy / ui.zoom;
+        if (over_map and not veto
+            and math.abs(mouse_x - m.cx) <= half and math.abs(mouse_y - m.cy) <= half) then
+            hot = m;
+        end
+    end
+    zone.marks = marks;
+    zone.hot_i = (hot ~= nil) and hot.index or nil;
+
+    for _, m in ipairs(marks) do
+        if ((ui.gp_active and m.index == ui.gp_row)
+            or (not ui.gp_active and (m == hot or m.index == zone.row_hot))) then
+            lit = m;
+        end
+    end
+    -- The lit one last, so it is drawn over any it has grown into.
+    local order = { };
+    for _, m in ipairs(marks) do
+        if (m ~= lit) then
+            table.insert(order, m);
+        end
+    end
+    if (lit ~= nil) then
+        table.insert(order, lit);
+    end
+    for _, m in ipairs(order) do
+        local row   = m.row;
+        local live  = row.type == ui.near_kind
+                      and (row.zid == nil or row.zid == ui.near_zid);
+        local known = warp_known(zone.label, row);
+        local rr    = (m == lit) and half * 1.3 or half;
+        dl:AddCircleFilled({ m.cx, m.cy }, rr, st.u32(st.P.bg, live and 0.9 or 0.65), 24);
+        local tex, iw, ih = icon_texture(WARP_ICON[row.type]);
+        if (tex ~= nil) then
+            local sc = math.min(rr * 1.45 / iw, rr * 1.45 / ih);
+            dl:AddImage(tonumber(ffi.cast('uint32_t', tex)),
+                        { m.cx - iw * sc / 2, m.cy - ih * sc / 2 },
+                        { m.cx + iw * sc / 2, m.cy + ih * sc / 2 },
+                        { 0, 0 }, { 1, 1 }, live and COL_ICON or COL_ICON_OFF);
+        end
+        local ring = (not known) and st.P.rose
+                     or (fav_index(zone.label, row) ~= nil) and st.P.teal
+                     or (m == lit) and st.P.accent2
+                     or st.P.border;
+        dl:AddCircle({ m.cx, m.cy }, rr, st.u32(ring), 24,
+                     (ring ~= st.P.border) and 2 or 1);
+        if (m == lit) then
+            local tw, th = text_size(row.label);
+            outlined_text(dl, m.cx - tw / 2, m.cy - rr - th - LABEL_GAP, row.label);
+        end
+    end
+
+    -- Why a rose marker will not go, the way its row's tooltip says.
+    if (hot ~= nil and not ui.gp_active and LOCK_TIP[hot.row.type] ~= nil
+        and not warp_known(zone.label, hot.row)) then
+        st.tooltip(LOCK_TIP[hot.row.type]);
+    end
+
+    -- Ctrl is the editor's chord, so a ctrl press is not a send.
+    if (imgui.IsMouseClicked(0)) then
+        zone.press = (hot ~= nil and not imgui.GetIO().KeyCtrl) and hot.index or nil;
+    end
+    if (ui.dragging) then
+        zone.press = nil;
+    end
+    if (zone.press ~= nil and imgui.IsMouseReleased(0)) then
+        if (hot ~= nil and hot.index == zone.press) then
+            ZONES.send(zone, rows[hot.index]);
+        end
+        zone.press = nil;
+    end
+    -- Hung under the marker, the way the panels hang it under a row.
+    if (imgui.IsMouseClicked(1) and hot ~= nil) then
+        ui.ctx = { x = mouse_x, ry = hot.cy - half, row_h = half * 2, fresh = true,
+                   key = zone.label, row = hot.row };
+    end
+
+    if (ui.edit) then
+        ZONES.edit(zone, hot, r, origin_x, origin_y, view_h, over_map);
+    end
+end
+
+--[[
+* The editor, on a zone map: ctrl+drag a marker to put it exactly where its
+* NPC stands on the art.  The spot is u, v across the sheet -- so it holds
+* whatever size the art is drawn or shipped at -- and goes back to its row in
+* lib/warps.lua on letting go, with the sheet it was dropped on as its 'map'.
+* A readout at the bottom-left gives the grid reference and u, v under the
+* cursor, to check a placement against the game's own map.
+--]]
+function ZONES.edit(zone, hot, r, origin_x, origin_y, view_h, over_map)
+    local dl = imgui.GetWindowDrawList();
+    local mouse_x, mouse_y = imgui.GetMousePos();
+    local u, v = mm.world_to_uv(r, mm.to_map(mouse_x, ui.pan_x, ui.zoom, origin_x),
+                                   mm.to_map(mouse_y, ui.pan_y, ui.zoom, origin_y));
+    local s = zone.z.sheets[zone.si];
+    -- Whether the row has to say which map, counted off the data rather than
+    -- off the sheets with art: a sheet whose art is missing is still a map.
+    local maps = zg.zone_sheets(zg.sheets(zone.z.entry, ZONES.data.grid), s.zone);
+    if (over_map and hot ~= nil and imgui.GetIO().KeyCtrl and imgui.IsMouseClicked(0)) then
+        zone.moving = hot.row;
+        ui.moving   = true;
+    end
+    if (zone.moving ~= nil) then
+        local row = zone.moving;
+        if (not imgui.IsMouseDown(0)) then
+            zone.moving = nil;
+            ui.moving   = false;
+            ZONES.save_row(zone, row, (maps > 1) and s.map or nil);
+        else
+            row.xy = { mm.clamp(u, 0, 1), mm.clamp(v, 0, 1) };
+            if (maps > 1) then
+                row.map = s.map;
+            end
+        end
+    end
+    if (over_map or zone.moving ~= nil) then
+        local y = origin_y + view_h - 30;
+        outlined_text(dl, origin_x + 6, y, ('%s  %.4f, %.4f'):fmt(
+                          zg.uv_ref(u, v, s.grid) or '', u, v),
+                      false, ui.font_scale * READOUT_SCALE);
+        local _, th = text_size('ctrl');
+        outlined_text(dl, origin_x + 6, y - th - LABEL_GAP * 4,
+                      'ctrl+drag a marker to place it exactly');
+    end
+end
+
+-- Writes one row's placement back to lib/warps.lua.  See zonegrid.patch_row.
+function ZONES.save_row(zone, row, map)
+    local f = io.open(WARPS_FILE, 'rb');
+    if (f == nil) then
+        notify(('could not read %s'):fmt(WARPS_FILE));
+        return;
+    end
+    local src = f:read('*a');
+    f:close();
+    local out, err = zg.patch_row(src, zone.label, row, map, row.xy);
+    if (out == nil) then
+        notify(('%s was not written back: %s'):fmt(row.label, tostring(err)));
+        return;
+    end
+    f = io.open(WARPS_FILE, 'wb');
+    if (f == nil) then
+        notify(('could not write %s'):fmt(WARPS_FILE));
+        return;
+    end
+    f:write(out);
+    f:close();
+end
+
+--[[
+* The editor, on the world map with a point that has a zone map selected: the
+* art laid over the world at half strength, and a Span slider under the point
+* fields to size it until the two line up.  Written back to lib/zonemaps.lua
+* once the slider is let go.
+--]]
+function ZONES.edit_world(origin_x, origin_y, y)
+    local ic = ui.sel;
+    local z  = (ic ~= nil) and ZONES.get(ic.label) or nil;
+    if (z == nil) then
+        return;
+    end
+    local st = ui.style;
+    local dl = imgui.GetWindowDrawList();
+    local tex, w, h = ZONES.texture(z.sheets[1]);
+    local r  = mm.zone_rect(ic.x, ic.y, z.span, (tex ~= nil) and (w / h) or 1);
+    local p0 = { mm.to_screen(r.x0, ui.pan_x, ui.zoom, origin_x),
+                 mm.to_screen(r.y0, ui.pan_y, ui.zoom, origin_y) };
+    local p1 = { mm.to_screen(r.x1, ui.pan_x, ui.zoom, origin_x),
+                 mm.to_screen(r.y1, ui.pan_y, ui.zoom, origin_y) };
+    if (tex ~= nil) then
+        dl:AddImage(tonumber(ffi.cast('uint32_t', tex)), p0, p1, { 0, 0 }, { 1, 1 },
+                    ZONES.tint(0.5));
+    end
+    dl:AddRect(p0, p1, st.u32(st.P.accent), 0, ImDrawCornerFlags_All, 2);
+
+    local lx = origin_x + UI_MARGIN;
+    local cy = origin_y + y + st.S(10);
+    st.label(dl, lx, cy, 'Span');
+    local span, changed, typing, hot = st.slider('##ubermap_zone_span', lx + st.S(60), cy,
+                                                 st.S(300), z.span, 20, 600, 2, ' px',
+                                                 ui.warp_hot or ui.ctx_hot);
+    ui.hot        = ui.hot or hot;
+    ui.cfg_typing = ui.cfg_typing or typing;
+    if (changed) then
+        z.span, z.entry.span = span, span;
+        ZONES.span_dirty = ic.label;
+    end
+    if (ZONES.span_dirty == ic.label and not imgui.IsMouseDown(0) and not typing) then
+        ZONES.span_dirty = nil;
+        ZONES.save_span(ic.label, z.span);
+    end
+end
+
+-- Writes a zone map's span back to lib/zonemaps.lua.  See zonegrid.patch_span.
+function ZONES.save_span(label, span)
+    local file = ('%s/lib/zonemaps.lua'):fmt(addon.path);
+    local f = io.open(file, 'rb');
+    if (f == nil) then
+        notify(('could not read %s'):fmt(file));
+        return;
+    end
+    local src = f:read('*a');
+    f:close();
+    local out, err = zg.patch_span(src, label, span);
+    if (out == nil) then
+        notify(('%s span was not written back: %s'):fmt(label, tostring(err)));
+        return;
+    end
+    f = io.open(file, 'wb');
+    if (f == nil) then
+        notify(('could not write %s'):fmt(file));
+        return;
+    end
+    f:write(out);
+    f:close();
+end
+
+--[[
+* The tab strip, under the toolbar on the left: the way back out to the world
+* map, then a tab per sheet with a badge counting the warps on it.  The panel
+* docks under it.  LB and RB step the same tabs from the pad.
+--]]
+function ZONES.tabs(origin_x, origin_y, top, view_w, view_h)
+    local zone = ui.zone;
+    if (zone == nil or zone.dir ~= 0) then
+        return;
+    end
+    local st, S = ui.style, ui.style.S;
+    local dl     = imgui.GetWindowDrawList();
+    local px     = S(st.BODY);
+    local small  = S(st.SMALL);
+    local h      = math.max(POPUP_ROW, px + S(12));
+    local x, y   = origin_x + UI_MARGIN, origin_y + top;
+    local sheets = zone.z.sheets;
+    local counts = zg.counts(zone.z.entry, sheets, warp_rows(zone.label) or { });
+    local veto   = ui.warp_hot or ui.ctx_hot;
+    local leave, pick = false, nil;
+    for si = 0, #sheets do
+        local text  = (si == 0) and 'World map' or ZONES.name(zone, si);
+        local badge = (si > 0 and #sheets > 1) and tostring(counts[si]) or nil;
+        local tw    = st.measure(text, 'text', px);
+        local bw    = (badge ~= nil) and (st.measure(badge, 'text', small) + S(12)) or 0;
+        local lead  = (si == 0) and S(14) or 0;
+        local w     = S(10) + lead + tw + ((badge ~= nil) and (S(8) + bw) or 0) + S(10);
+        imgui.SetCursorScreenPos({ x, y });
+        local hit = imgui.InvisibleButton('##ubermap_zone_tab' .. si, { w, h }) and not veto;
+        local hov = imgui.IsItemHovered() and not veto;
+        ui.hot = ui.hot or hov;
+        local on = (si == zone.si);
+        st.shadow(x, y, w, h, dl);
+        st.fill(dl, x, y, w, h, on and st.P.accent_bg or st.P.bg, S(4), 1);
+        st.outline(dl, x, y, w, h, on and st.P.accent or st.P.border, S(4), 1);
+        if (hov and not on) then
+            st.fill(dl, x + 1, y + 1, w - 2, h - 2, st.P.hover, S(4), 1);
+        end
+        local cy = y + h / 2;
+        local tx = x + S(10);
+        if (si == 0) then
+            -- A chevron pointing back out.
+            local c, k = st.u32(hov and st.P.white or st.P.text2), S(4);
+            dl:AddLine({ tx + k, cy - k * 1.5 }, { tx, cy }, c, 2);
+            dl:AddLine({ tx, cy }, { tx + k, cy + k * 1.5 }, c, 2);
+            tx = tx + lead;
+        end
+        st.text_mid(dl, tx, cy, text, on and st.P.white or st.P.text, 'text', px);
+        if (badge ~= nil) then
+            local bx = tx + tw + S(8);
+            st.fill(dl, bx, cy - S(9), bw, S(18), on and st.P.accent_lo or st.P.off, S(9), 1);
+            st.text_mid(dl, bx + S(6), cy, badge, st.P.text2, 'text', small);
+        end
+        if (hit) then
+            if (si == 0) then
+                leave = true;
+            else
+                pick = si;
+            end
+        end
+        x = x + w + S(4);
+    end
+    zone.dock_y = top + h + TOGGLE_GAP;
+    if (pick ~= nil) then
+        ZONES.sheet(pick);
+    end
+    if (leave) then
+        ZONES.leave(view_w, view_h);
+    end
+end
+
+--[[
+* Lights the marker nearest the middle of the view, for a pad that is driving
+* and has nothing lit on this sheet -- on landing, and after a tab switch.
+--]]
+function ZONES.seat(view_w, view_h)
+    local zone = ui.zone;
+    if (zone == nil or zone.dir ~= 0 or zone.marks == nil) then
+        return;
+    end
+    for _, m in ipairs(zone.marks) do
+        if (m.index == ui.gp_row) then
+            return;
+        end
+    end
+    ui.gp_row = gpn.pick(zone.marks, nil, nil,
+                         mm.centre_of(ui.pan_x, ui.zoom, view_w),
+                         mm.centre_of(ui.pan_y, ui.zoom, view_h));
+end
+
+--[[
+* A pad or key press on a zone map.  Nothing acts mid-glide: the view is on its
+* way somewhere, and what a press would land on is not on screen yet.
+--]]
+function ZONES.act(act, view_w, view_h)
+    local zone = ui.zone;
+    if (zone.dir ~= 0) then
+        return;
+    end
+    if (act == 'b') then
+        ZONES.leave(view_w, view_h);
+        return;
+    end
+    if (act == 'lb' or act == 'rb') then
+        local n = #zone.z.sheets;
+        ZONES.sheet((zone.si - 1 + ((act == 'rb') and 1 or -1)) % n + 1);
+        return;
+    end
+    local rows = ZONES.rows(zone);
+    local r = (rows ~= nil and ui.gp_row ~= nil) and rows[ui.gp_row] or nil;
+    if (act == 'a') then
+        ZONES.send(zone, r);
+        return;
+    end
+    if (act == 'y') then
+        -- The favorites menu, hung off the lit row in the panel the way the
+        -- world map's pad Y hangs it.
+        local ry = (zone.row_y ~= nil and ui.gp_row ~= nil) and zone.row_y[ui.gp_row] or nil;
+        if (r ~= nil and ry ~= nil) then
+            ui.ctx = { x = ui.warp_px + POPUP_PAD * 2, ry = ry, row_h = ui.warp_pitch,
+                       fresh = true, key = zone.label, row = r };
+        end
+        return;
+    end
+    ui.gp_row = gpn.pick(zone.marks or { }, ui.gp_row, act,
+                         mm.centre_of(ui.pan_x, ui.zoom, view_w),
+                         mm.centre_of(ui.pan_y, ui.zoom, view_h));
+end
+
+--[[
 * The whole of the map window's contents, drawn back to front: the map image
 * and its markers, then the toolbar and search box over them, then the config
 * strip, the point editor and the warp panels stacked on top.
@@ -4081,7 +4997,11 @@ local function draw_map(view_w, view_h)
     -- Re-applied every frame because growing the window raises the floor.
     local map_w, map_h = map_size();
     local cover = mm.cover_zoom(map_w, map_h, view_w, view_h);
-    ui.zoom = mm.clamp(ui.zoom or cover, cover, MAX_ZOOM);
+    -- A zone map steps its glide ahead of the clamp, and lets the view in
+    -- further than the world does: its ceiling is two screen pixels to a pixel
+    -- of the zone's own art.
+    local max_zoom = ZONES.step(view_w, view_h) or MAX_ZOOM;
+    ui.zoom = mm.clamp(ui.zoom or cover, cover, max_zoom);
 
     -- The gamepad's presses, acted on here rather than where they arrive: the
     -- zooms they ask for need the viewport size, and only a frame knows that.
@@ -4112,8 +5032,11 @@ local function draw_map(view_w, view_h)
     -- IsAnyItemActive cannot stand in for that flag: ImGui sets ActiveId to the
     -- window's MoveId on any press in blank space, NoMove included, so it is
     -- true for exactly the drag that should pan.
+    -- A glide into or out of a zone map has the view for its length, so
+    -- nothing under the cursor takes a wheel, a drag or a click until it lands.
     local shift    = imgui.GetIO().KeyShift;
     local over_map = hovered and not shift and not ui.hot
+        and (ui.zone == nil or ui.zone.dir == 0)
         and mouse_x >= origin_x and mouse_x < origin_x + view_w
         and mouse_y >= origin_y and mouse_y < origin_y + view_h;
 
@@ -4121,22 +5044,31 @@ local function draw_map(view_w, view_h)
     local wheel = imgui.GetIO().MouseWheel;
     if (over_map and wheel ~= 0) then
         local old = ui.zoom;
-        local new = mm.clamp(old * (ZOOM_STEP ^ wheel), cover, MAX_ZOOM);
+        local new = mm.clamp(old * (ZOOM_STEP ^ wheel), cover, max_zoom);
         if (new ~= old) then
             ui.pan_x = mm.zoom_anchor(ui.pan_x, mouse_x - origin_x, old, new);
             ui.pan_y = mm.zoom_anchor(ui.pan_y, mouse_y - origin_y, old, new);
             ui.zoom  = new;
-            -- Zooming by hand ends the group focus: the user is looking around
-            -- again, so everything comes back up to full.  The popup goes with
-            -- it, being anchored on a marker that just moved.
-            ui.focus = nil;
-            ui.warp  = nil;
+            if (ui.zone ~= nil) then
+                -- On a zone map the panel is docked rather than hung off a
+                -- marker, so it stays; zooming out far enough lets go of the
+                -- zone instead.
+                ZONES.hold(view_w, view_h);
+            else
+                -- Zooming by hand ends the group focus: the user is looking
+                -- around again, so everything comes back up to full.  The
+                -- popup goes with it, being anchored on a marker that just
+                -- moved.
+                ui.focus = nil;
+                ui.warp  = nil;
+            end
         end
     end
 
     -- Point editor: ctrl+click drops a new point, or grabs the one already under
-    -- the cursor, and holding the button drags it.  Plain drag still pans.
-    if (ui.edit) then
+    -- the cursor, and holding the button drags it.  Plain drag still pans.  On
+    -- a zone map ctrl drags that map's warp markers instead; see ZONES.edit.
+    if (ui.edit and ui.zone == nil) then
         local mx = math.floor(mm.to_map(mouse_x, ui.pan_x, ui.zoom, origin_x));
         local my = math.floor(mm.to_map(mouse_y, ui.pan_y, ui.zoom, origin_y));
         if (over_map and imgui.GetIO().KeyCtrl and imgui.IsMouseClicked(0)) then
@@ -4168,6 +5100,7 @@ local function draw_map(view_w, view_h)
         ui.dragging = false;
     end
 
+    ZONES.clamp(view_w, view_h);
     local content_w = map_w * ui.zoom;
     local content_h = map_h * ui.zoom;
     ui.pan_x = mm.clamp_pan(ui.pan_x, content_w, view_w);
@@ -4179,7 +5112,12 @@ local function draw_map(view_w, view_h)
             bit.bor(ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse))) then
         imgui.SetCursorPos({ -ui.pan_x, -ui.pan_y });
         imgui.Image(tonumber(ffi.cast('uint32_t', ui.texture)), { content_w, content_h });
+        -- A zone map's art over the world, the world's markers (which it takes
+        -- off once it shows), then the zone's own markers over both.
+        ZONES.draw(origin_x, origin_y, view_w, view_h);
         local hot_ic = draw_icons(origin_x, origin_y, view_w, view_h, over_map);
+        ZONES.preload(hot_ic or (ui.gp_active and ui.gp_icon) or nil);
+        ZONES.markers(origin_x, origin_y, view_w, view_h, over_map);
 
         -- Clicking an overview marker frames the group its label names; a zone
         -- point opens its warp list instead.  The press is remembered and acted
@@ -4200,9 +5138,11 @@ local function draw_map(view_w, view_h)
                 if (zoom_to_group(ui.press.label, view_w, view_h)) then
                     ui.gp_from = ui.press;
                 end
-            else
-                -- A zone nothing warps to leaves the panel shut rather than
-                -- opening an empty one.
+            elseif (not ZONES.enter(ui.press, view_w, view_h)) then
+                -- A zone with a map of its own glides into it, above.  One
+                -- without keeps its warp list on the world map.  A zone
+                -- nothing warps to leaves the panel shut rather than opening
+                -- an empty one.
                 ui.warp = (warp_rows(ui.press.label) ~= nil) and ui.press or nil;
                 -- Opened with the cursor, so no row is lit: the hover is what
                 -- says which one a click would send, and a second highlight
@@ -4316,6 +5256,10 @@ local function draw_map(view_w, view_h)
         -- with it rather than being left inside the last match.
         if (ui.search[1] ~= ui.search_at) then
             ui.search_at = ui.search[1];
+            -- A search frames the world, so it takes the view off a zone map
+            -- first, at once rather than by glide: the frame it lands on is
+            -- the search's, not the zone's group.
+            ZONES.quit();
             if (ui.search_at ~= '') then
                 zoom_to_search(view_w, view_h);
             else
@@ -4657,9 +5601,12 @@ local function draw_map(view_w, view_h)
                         ui.fw_hide = false;
                     end
                     -- Zone textures were created at the other size; dropped
-                    -- so the next look at a zone loads it at this one.
+                    -- so the next look at a zone loads it at this one.  At
+                    -- the head of the next frame rather than here: a zone
+                    -- map drawn earlier in this one still has its art waiting
+                    -- to be rendered.
                     if (chk[3] == 'zone_full') then
-                        ZONES.tex = { };
+                        ZONES.stale = true;
                     end
                     settings.save();
                 end
@@ -4673,8 +5620,10 @@ local function draw_map(view_w, view_h)
         local edit_y = UI_MARGIN + row_h + TOGGLE_GAP;
 
         -- Editor panel, stacked under the toolbar row.  Its widgets feed
-        -- ui.hot too, so dragging in them edits text instead of panning.
-        if (ui.edit) then
+        -- ui.hot too, so dragging in them edits text instead of panning.  A
+        -- zone map puts its tabs and panel here instead, and edits its markers
+        -- by hand on the art; see ZONES.edit.
+        if (ui.edit and ui.zone == nil) then
             if (ui.sel == nil) then
                 outlined_text(imgui.GetWindowDrawList(),
                               origin_x + UI_MARGIN, origin_y + edit_y,
@@ -4710,13 +5659,16 @@ local function draw_map(view_w, view_h)
                     ui.sel = nil;
                 end
                 ui.hot = ui.hot or hot or imgui.IsItemHovered();
+                -- A point with a zone map gets its art laid over the world
+                -- and a Span slider under these, to line the two up.
+                ZONES.edit_world(origin_x, origin_y, edit_y + EDIT_ROW * 4);
             end
         end
 
         -- Source-image pixel under the cursor, for typing into a point's
         -- coordinates.  Independent of zoom and pan, so the same spot on the map
-        -- always reads the same numbers.
-        if (ui.edit and over_map) then
+        -- always reads the same numbers.  A zone map reads out its own.
+        if (ui.edit and over_map and ui.zone == nil) then
             local mx = math.floor(mm.to_map(mouse_x, ui.pan_x, ui.zoom, origin_x));
             local my = math.floor(mm.to_map(mouse_y, ui.pan_y, ui.zoom, origin_y));
             -- Twice the size the rest of the map's text is at, rather than twice
@@ -4739,6 +5691,10 @@ local function draw_map(view_w, view_h)
             cfg.mss = not cfg.mss;
             settings.save();
         end
+
+        -- A zone map's tabs, where the editor's fields go on the world map.
+        -- Ahead of the panel, which docks under them.
+        ZONES.tabs(origin_x, origin_y, edit_y, view_w, view_h);
 
         -- The three panels, in the order they stack: favorites over the map,
         -- a zone's warp list over that, and the right-click menu over both.
@@ -5022,6 +5978,7 @@ ashita.events.register('unload', 'ubermap_unload', function ()
     release_escape();
     ui.texture = nil;
     icon_tex = T{};
+    ZONES.tex = { };
 end);
 
 --[[

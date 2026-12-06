@@ -311,6 +311,25 @@ check(ui.gp_act == 'up', 'Back should not take the slot off the press ahead of i
 button(13, 1);
 check(ui.gp_act == 'b', 'B should still take the slot off Back');
 
+-- LB and RB step a zone map's tabs.  On the world map they mean nothing, so
+-- they stay the client's; on a zone map they are the map's like the rest.
+check(gp.GP[8] == 'lb' and gp.GP[9] == 'rb', 'the shoulders should be LB and RB');
+reset();
+ui.is_open[1] = true;
+check(not button(8, 1) and not button(9, 1),
+      'the shoulders should be the client\'s on the world map');
+check(not button(8, 0), 'an untaken shoulder should release to the client');
+check(ui.gp_act == nil, 'the world map should hold no shoulder press');
+ui.zone = { };
+check(button(9, 1), 'RB should be taken on a zone map');
+check(ui.gp_act == 'rb', ('RB should hold a tab step, holds %s'):format(tostring(ui.gp_act)));
+check(button(9, 0), 'the RB release should follow its press');
+-- And the widget never reads them, zone map behind it or not.
+reset();
+ui.fw_on, favs_n, ui.zone = true, 3, { };
+check(not button(8, 1), 'LB should be the client\'s with the widget up');
+check(ui.fw_sel == 1 and ui.gp_act == nil, 'LB should do nothing at the widget');
+
 if (fails == 0) then
     print('ok: the widget wins, Y opens the map, releases follow presses');
 else

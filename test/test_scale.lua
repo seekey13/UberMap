@@ -60,9 +60,10 @@ assert(not src:find('or ICON_SIZE) / 2', 1, true),
        'a marker size is still read raw rather than through SCALE.px');
 -- Less the definition, which the same pattern matches.
 local pxs = select(2, src:gsub('SCALE%.px%(', '')) - 1;
-assert(pxs == 3,
-       ('SCALE.px is called %d times, not the 3 the map draws, hit tests and'
-        .. ' anchors the warp popup with'):format(pxs));
+assert(pxs == 4,
+       ('SCALE.px is called %d times, not the 4 the map draws, hit tests and'
+        .. ' anchors the warp popup with, and sizes a zone map\'s markers by')
+       :format(pxs));
 
 -- The toolbar and the search box are sized off cfg directly, once each.  The
 -- box's height rides the toolbar's scale rather than carrying one of its own.
