@@ -25,7 +25,7 @@ UberMap's **Full Size Zone Maps** switch can also draw them at half size, but
 that scaling happens in memory as each texture loads. The files on disk stay as
 described above.
 
-Only the maps that hold a warp UberMap lists are included: 100 of the pack's
+Only the maps that hold a warp UberMap lists are included: 105 of the pack's
 287. Remapster's originals are at the link above.
 
 UberMap is not affiliated with or endorsed by Remapster.

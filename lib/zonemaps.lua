@@ -42,6 +42,7 @@ return {
         ["Caedarva Mire"] = { id = 79, sheets = {
             { map = 1, name = 'Map 1' },
             { map = 2, name = 'Map 2' },
+            { map = 4, name = 'Map 4' },
         } },
         -- One zone in game, two points on the world map.  Both open the same
         -- two sheets; each starts on its own half.
@@ -57,7 +58,9 @@ return {
         -- Every other point Remapster draws a map for.  A zone the game splits
         -- into several maps lists only the ones its warps are on, picked by the
         -- Home Point crystal, Survival Guide or portal drawn at each row's grid
-        -- reference.  Pso'Xja's Home Point has no grid reference and the
+        -- reference.  The art draws no Unity Concord, so those are on the map
+        -- bg-wiki's Unity Warp column names, matched to the map title the art
+        -- carries.  Pso'Xja's Home Point has no grid reference and the
         -- Delkfutt Tower point spans two zones, so both keep their warp list.
         -- Adoulin's areas, Ra'Kaznar and the two Delkfutt towers have no point
         -- of their own on the world map, so they have no entry.
@@ -97,11 +100,17 @@ return {
         ["Garlaige Citadel"] = { id = 200, sheets = { { map = 1 } } },
         ["Giddeus"] = { id = 145, sheets = { { map = 1 } } },
         ["Gusgen Mines"] = { id = 196, sheets = { { map = 1 } } },
-        ["Gustav Tunnel"] = { id = 212, sheets = { { map = 1 } } },
+        ["Gustav Tunnel"] = { id = 212, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 2, name = 'Map 2' },
+        } },
         ["Inner Horutoto Ruins"] = { id = 192, sheets = { { map = 1 } } },
         ["Jugner Forest"] = { id = 104, sheets = { { map = 0 } } },
         ["Korroloka Tunnel"] = { id = 173, sheets = { { map = 2 } } },
-        ["Kuftal Tunnel"] = { id = 174, sheets = { { map = 1 } } },
+        ["Kuftal Tunnel"] = { id = 174, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 2, name = 'Map 2' },
+        } },
         ["Lower Jeuno"] = { id = 245, sheets = { { map = 0 } } },
         ["Lufaise Meadows"] = { id = 24, sheets = { { map = 0 } } },
         ["Mamook"] = { id = 65, sheets = { { map = 1 } } },
@@ -129,7 +138,10 @@ return {
         ["Ru'Aun Gardens"] = { id = 130, sheets = { { map = 0 } } },
         ["Ru'Lude Gardens"] = { id = 243, sheets = { { map = 0 } } },
         ["Sauromugue Champaign"] = { id = 120, sheets = { { map = 0 } } },
-        ["Sea Serpent Grotto"] = { id = 176, sheets = { { map = 1 } } },
+        ["Sea Serpent Grotto"] = { id = 176, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 4, name = 'Map 4' },
+        } },
         ["Selbina"] = { id = 248, sheets = { { map = 0 } } },
         ["South Gustaberg"] = { id = 107, sheets = { { map = 0 } } },
         ["Southern San d'Oria"] = { id = 230, sheets = { { map = 0 } } },
@@ -141,7 +153,10 @@ return {
             { map = 2, name = 'Map 2' },
             { map = 3, name = 'Map 3' },
         } },
-        ["Temple of Uggalepih"] = { id = 159, sheets = { { map = 1 } } },
+        ["Temple of Uggalepih"] = { id = 159, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 2, name = 'Map 2' },
+        } },
         ["The Boyahda Tree"] = { id = 153, sheets = { { map = 2 } } },
         ["The Eldieme Necropolis"] = { id = 195, sheets = { { map = 15 } } },
         ["The Eldieme Necropolis [S]"] = { id = 175, sheets = { { map = 1 } } },

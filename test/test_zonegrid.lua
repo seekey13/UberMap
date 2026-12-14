@@ -306,6 +306,25 @@ assert(sheet_of('Tavnazian Safehold', 'Survival Guide') == '26_2');
 assert(sheet_of('Arrapago Reef', 'Survival Guide') == '54_1');
 assert(sheet_of('Arrapago Reef', 'Ilrusi Atoll Staging Point') == '54_10');
 assert(sheet_of('Castle Zvahl Keep', 'Home Point #1') == '162_4');
+-- The Unity Concords that land past the map the zone's other warps are on, each
+-- picked by the map title Remapster draws and bg-wiki's Unity Warp column.
+-- Unity Concords are not drawn, so the square was checked for the passage or
+-- zone line the warp lands beside: Caedarva's at the way into Alzadaal.
+assert(sheet_of('Caedarva Mire', 'Unity Concord') == '79_4');
+assert(sheet_of('Gustav Tunnel', 'Survival Guide') == '212_1');
+assert(sheet_of('Gustav Tunnel', 'Unity Concord') == '212_2');
+assert(sheet_of('Kuftal Tunnel', 'Survival Guide') == '174_1');
+assert(sheet_of('Kuftal Tunnel', 'Unity Concord') == '174_2');
+assert(sheet_of('Sea Serpent Grotto', 'Survival Guide') == '176_1');
+assert(sheet_of('Sea Serpent Grotto', 'Unity Concord') == '176_4');
+assert(sheet_of('Temple of Uggalepih', 'Survival Guide') == '159_1');
+assert(sheet_of('Temple of Uggalepih', 'Unity Concord') == '159_2');
+-- And the ones that share their zone's only sheet: Bostaunieux's Map #2 is
+-- Remapster's 167_16, the one its Survival Guide is already on.
+assert(sheet_of('Bostaunieux Oubliette', 'Unity Concord') == '167_16');
+assert(sheet_of('Alzadaal Undersea Ruins', 'Unity Concord') == '72_5');
+assert(sheet_of('Aydeewa Subterrane', 'Unity Concord') == '68_2');
+assert(sheet_of('The Boyahda Tree', 'Unity Concord') == '153_2');
 
 -- The art ships with the addon now, so a sheet listed with no file behind it
 -- is a mistake, not a zone still waiting for art: it would drop its tab and
