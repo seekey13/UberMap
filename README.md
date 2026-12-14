@@ -28,6 +28,15 @@ The **Past**/**Present** switch at the head of the toolbar swaps between the two
 
 Left-click a zone point — for a panel of that zone's destinations, or for a few zones, [a map of its own](#zone-maps). Clicking a row sends a Uberwarp command and closes the panel:
 
+**Unity Concord** rows sit on all 49 zones a Unity Concord sends to, from every expansion, and send `/uw uc <zone>`, e.g. `/uw uc Yuhtunga Jungle`. They go live at any Unity Concord. Four of them need a key item, and read red without it:
+
+| Zone | Key item |
+| --- | --- |
+| Wajaom Woodlands, Mount Zhayolm | Boarding permit |
+| Alzadaal Undersea Ruins, Caedarva Mire | Captain Wildcat badge |
+
+The rest, the Elshimo zones included, are open to everyone.
+
 **Abyssea** rows sit on the zone whose Cavernous Maw leads there, at the maw itself — **Konschtat Highlands** (I-12), **La Theine Plateau** (E-4) and **Tahrongi Canyon** (H-12). Each sends `/uw aw <zone>`, naming the Vana'diel zone Uberwarp files the destination under rather than the Abyssea area, e.g. `/uw aw Konschtat Highlands`. The command is taken at a teleporter, so a row goes live when you stand at Ivan in Port San d'Oria, Ernst in Port Bastok, Willis in Port Windurst, Kierron in Heavens Tower, Vincent in Ru'Lude Gardens or Horst in Port Jeuno.
 
 **Conflux** rows sit on those same three zones, eight to a set, and send `/uw ab <number>` — the number alone, because a Veridical Conflux only ever travels to the other seven standing in the same Abyssea area. Their grid references are places inside that area rather than on the map you clicked, so they read as a directory of where the eight are:
@@ -67,14 +76,14 @@ They go live at the **Runic Portal** in the Chamber of Passage, Aht Urhgan White
 | Normal | Travels now |
 | **Teal** | Already on your favorites list. Map's warp panel only — the favorites list is nothing but favorites |
 | Grey | Wrong kind of NPC for where you stand, or a conflux in another Abyssea area; the icon says what to walk up to |
-| **Red** | Never registered, or a Runic Portal while you hold assault orders; takes no click from anywhere, hover says why. Outranks the teal, so a saved row you cannot reach still reads red |
+| **Red** | Never registered, a Runic Portal while you hold assault orders, or a Unity Concord destination whose key item you do not carry; takes no click from anywhere, hover says why. Outranks the teal, so a saved row you cannot reach still reads red |
 
 ## Zone maps
 
 Most zone points open into a map of their own instead of a panel. Click one (or **A** on it) and the view glides down into the zone, and the zone's map fades in over the last of the glide. Every warp the zone holds becomes a marker at its spot on that map. That's 93 of the points with warps. The rest keep their panel on the world map, mostly because Remapster has no map for them yet (Kazham, Rabao, Fei'Yin and others).
 
 - **Markers** are the warp's own icon, the same size at every zoom. Click one to send its warp, right-click it for the favorites menu. The ring says what the row's colour says in the panel: **red** never registered, **teal** on your favorites, faded for the wrong kind of NPC. Hover one for its name.
-- **Tabs** run under the toolbar: **World map** to go back out, then one tab per map with a count of the warps on it. A zone drawn as several maps lists them all: Caedarva Mire's two islands, Windurst Waters' north and south. The three Abyssea zones list their Abyssea area as a second map, which is where the eight confluxes are. **LB** / **RB** or **[** / **]** step the tabs.
+- **Tabs** run under the toolbar: **World map** to go back out, then one tab per map with a count of the warps on it. A zone drawn as several maps lists each one a warp is on: Caedarva Mire's three, Windurst Waters' north and south, and the second map of Kuftal Tunnel, Gustav Tunnel and Temple of Uggalepih (the fourth of Sea Serpent Grotto) for their Unity Concord. The three Abyssea zones list their Abyssea area as a second map, which is where the eight confluxes are. **LB** / **RB** or **[** / **]** step the tabs.
 - **The warp list** stays docked under the tabs and covers every map, with a header for each. Hover a row and its marker lights, switching tabs if the row is on another map. Hover a marker and its row lights. Clicking a row sends it, as on the world map.
 - **Leaving:** wheel back out, press **B** or **Esc**, or click **World map**. Any of these glides back to the zone's region with the zone still hovered, so **A** goes straight back in.
 

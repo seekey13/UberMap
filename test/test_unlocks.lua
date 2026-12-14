@@ -166,6 +166,29 @@ check('unity never gated',
       unlocks.known('unity', 'Windurst Woods', blank()), true);
 
 --[[
+* The Unity key items: the four destinations the server names, and no others,
+* each on a zone lib/warps.lua really has a Unity row for -- a misspelt key
+* would leave its row open, and nothing else would notice.
+--]]
+local WANT_KEYS = { ['Wajaom Woodlands']        = 781,
+                    ['Mount Zhayolm']           = 781,
+                    ['Alzadaal Undersea Ruins'] = 909,
+                    ['Caedarva Mire']           = 909 };
+local all_warps = assert(loadfile('lib/warps.lua'))();
+local keyed = 0;
+for alias, key in pairs(unlocks.UNITY_KEYS) do
+    keyed = keyed + 1;
+    check(('%s key item'):format(alias), key.id, WANT_KEYS[alias]);
+    check(('%s key item named'):format(alias), type(key.name) == 'string' and #key.name > 0, true);
+    local row = false;
+    for _, r in ipairs(all_warps[alias] or {}) do
+        row = row or (r.type == 'unity' and r.zone == nil);
+    end
+    check(('%s has a Unity row'):format(alias), row, true);
+end
+check('four Unity key items', keyed, 4);
+
+--[[
 * Every warp row's alias against the Uberwarp data actually installed, which is
 * two directories up from the addon.  This is the check that catches a zone
 * whose name in lib/warps.lua is not one Uberwarp knows it by - the row draws,
@@ -214,6 +237,40 @@ else
                 checked = checked + 1;
             end
         end
+    end
+    -- Unity Concords, both ways round: every row is a destination Uberwarp
+    -- lists, and every destination it lists has a row, so no expansion's
+    -- warps go missing from the map again.  The four gated on a key item are
+    -- the ones Uberwarp flags for one (bitflags 261 and 262).
+    fh = assert(io.open(UW_DIR .. 'unitywarp.xml', 'r'));
+    local uc = fh:read('*a');
+    fh:close();
+    local uc_flag = {};
+    for line in uc:gmatch('[^\r\n]+') do
+        local alias = line:match('alias="([^"]*)"');
+        if (alias ~= nil) then
+            uc_flag[alias] = tonumber(line:match('bitflag="(%d+)"')) or 0;
+        end
+    end
+    for alias in pairs(uc_flag) do
+        local row = false;
+        for _, r in ipairs(warps[alias] or {}) do
+            row = row or r.type == 'unity';
+        end
+        check(('unitywarp.xml %q has a Unity row'):format(alias), row, true);
+    end
+    for zone, list in pairs(warps) do
+        for _, row in ipairs(list) do
+            if (row.type == 'unity') then
+                local alias = row.zone or zone;
+                check(('unitywarp.xml knows %q'):format(alias), uc_flag[alias] ~= nil, true);
+                checked = checked + 1;
+            end
+        end
+    end
+    for alias in pairs(unlocks.UNITY_KEYS) do
+        check(('%s flagged for a key item'):format(alias),
+              uc_flag[alias] == 261 or uc_flag[alias] == 262, true);
     end
     print(('checked %d warp aliases against the installed Uberwarp data'):format(checked));
 end
