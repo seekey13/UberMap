@@ -97,6 +97,8 @@ Markers start in the middle of the grid square their row's reference names, e.g.
 
 On the world map, **ctrl**+click a zone point that has a zone map and its art is laid over the world at half strength, with a **Span** slider under the point's fields. Drag it until the two line up. Letting go writes it to `lib/zonemaps.lua`.
 
+The Survival Guide markers are placed by warping instead: `node tools/guides.mjs` takes every guide's warp in a live game and puts each guide's marker where that warp sets you down. It reads the spot from the game's own map table (through VanaMaps), so the square it lands in is the one `<pos>` gives. It needs VanaCore's MCP on and Uberwarp loaded. Stand at a Survival Guide on a GM character with 1,000 gil a warp. A guide the character hasn't registered is skipped, since the server sends nobody there. The run hops from guide to guide (about 10 seconds a warp) and ends in the zone it began in. A warp the server doesn't allow sends you to Lower Jeuno instead: the run reports it as refused and uses `!pos` to put you back beside the last guide. If the game gets stuck between zones, the run stops. It writes `xy`, and `map` where the zone map has several sheets, to each guide row in `lib/warps.lua`. It reports any grid reference the game disagrees with. `--dry` measures without writing, and `--only`, `--from` and `--skip` take part of the list. The results also go to `tools/guides.report.json`, where a resumed run adds to the last one.
+
 ## Toolbar
 
 | Icon | Where | Does |
