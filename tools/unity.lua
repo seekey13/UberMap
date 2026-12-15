@@ -60,6 +60,34 @@ function M.parse_xml(text)
 end
 
 --[[
+* The server's scripts/globals/unity.lua, as menu option -> the spot its warp
+* sets the player down: { x, y, z, zone }, x, y on the map plane and z the
+* height (the client's order; the file's is x, height, then the plane's other
+* axis), and 'zone' the xi.zone name.  Read from the warp block only, one
+* entry a line.  Every warp taken in game has landed on its spot to well
+* under a hundredth of a yalm, so a GM's !pos there stands in for a warp that
+* can't be taken.
+--]]
+function M.parse_server(text)
+    local block = text:match('%-%- Unity Warp(.-)\n%s*},') or '';
+    local out = { };
+    for line in block:gmatch('[^\r\n]+') do
+        local p, x, h, y, zone = line:match('%[%s*(%d+)%]%s*=%s*{%s*(%-?[%d.]+),%s*(%-?[%d.]+),%s*(%-?[%d.]+),%s*%d+,%s*xi%.zone%.([%w_]+)');
+        if (p ~= nil) then
+            out[tonumber(p)] = { x = tonumber(x), y = tonumber(y), z = tonumber(h), zone = zone };
+        end
+    end
+    return out;
+end
+
+-- Whether the server's xi.zone name for a spot is the zone 'alias' names:
+-- 'IFRITS_CAULDRON' is "Ifrit's Cauldron".
+function M.same_zone(const, alias)
+    local function norm(s) return (s:upper():gsub('[^%u%d]', '')); end
+    return norm(const) == norm(alias);
+end
+
+--[[
 * The game's id for the zone 'name', by 'find' (vana.gamedata.find('zones', _)
 * in game): as written, or else with its apostrophes taken out, since the
 * game's own names have none ('Ifrits Cauldron', 'The Sanctuary of ZiTah').
@@ -157,8 +185,11 @@ end
 
 --[[
 * Loads the data and the game's map table.  'o' holds the paths: root (this
-* addon's folder), mapdata (VanaMaps' mapdata.lua) and xml (Uberwarp's
-* unitywarp.xml), with forward slashes.  Returns the plan and the state.
+* addon's folder), mapdata (VanaMaps' mapdata.lua), xml (Uberwarp's
+* unitywarp.xml) and, for --pos, server (the server's scripts/globals/
+* unity.lua), with forward slashes.  Returns the plan and the state; with
+* 'server', each destination carries the spot its warp lands on, if the
+* server has one under that menu option and zone.
 --]]
 function M.init(o)
     M.root   = o.root;
@@ -174,13 +205,16 @@ function M.init(o)
     local find = function (name) return vana.gamedata.find('zones', name); end
     M.list = M.plan(dofile(o.root .. '/lib/warps.lua'), M.parse_xml(read(o.xml)),
                     function (alias) return M.zone_id(find, alias); end, unlocks.UNITY_KEYS);
+    local spots = (o.server ~= nil) and M.parse_server(read(o.server)) or { };
     -- The four the map turns down without their key item: whether it's carried.
     local bits = vana.game.key_items();
     local out = { };
     for i, d in ipairs(M.list) do
+        local s = (d.param ~= nil) and spots[d.param] or nil;
         out[i] = { i = i, alias = d.alias, zid = d.zid or -1, rows = #d.rows, listed = d.listed,
                    bitflag = d.bitflag or -1, key = d.ki and d.ki.name, key_id = d.ki and d.ki.id,
-                   carried = (d.ki == nil) or (bits ~= nil and M.has_bit(bits, d.ki.id)) };
+                   carried = (d.ki == nil) or (bits ~= nil and M.has_bit(bits, d.ki.id)),
+                   spot = (s ~= nil and M.same_zone(s.zone, d.alias)) and s or nil };
     end
     local st = M.state();
     st.list = out;
@@ -259,7 +293,13 @@ function M.measure(i)
     end
     local f = (floor ~= nil) and zone.by_floor[floor] or nil;
     r.floor, r.floors = floor or -1, #zone.floors;
-    if (f == nil) then
+    -- The server's Aydeewa Subterrane spot is up on the roots, where the
+    -- collision says map 0 and the game says 'There is no map for this area.'
+    if (f == nil and floor ~= nil) then
+        r.fail = ('the game has no map of where it lands (map %d, not one of the zone\'s %d)')
+                 :format(floor, #zone.floors);
+        return r;
+    elseif (f == nil) then
         r.fail = ('the game cannot say which of the zone\'s %d maps this is'):format(#zone.floors);
         return r;
     end

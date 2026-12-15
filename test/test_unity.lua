@@ -28,6 +28,30 @@ assert(aliases['Lufaise Meadows'].param == 12 and aliases['Lufaise Meadows'].n =
 assert(aliases['Lufaise Meadows'].bitflag == 257);
 assert(aliases["Ifrit's Cauldron"].param == 31 and aliases["Ifrit's Cauldron"].bitflag == 259);
 
+-- The server's warp table: each menu option's landing spot, turned to the
+-- client's order (x, y the plane, z the height), the item block left out.
+local spots = M.parse_server([[
+local unityOptions =
+{
+    [1] =
+    { -- Unity Warp
+        [ 0] = {  176.000,  -20.002, -240.000,   7, xi.zone.EAST_RONFAURE           },
+        [31] = {   80.000,    0.000,  259.000, 127, xi.zone.IFRITS_CAULDRON         },
+    },
+
+    [4] = -- Items (Item ID, askQuantity (0 = true), limitSize (99 = limit by accolades), cost)
+    {
+        [ 0] = { xi.item.REFRACTIVE_CRYSTAL,          0, 99, 15000 },
+    },
+}
+]]);
+assert(spots[0].x == 176 and spots[0].y == -240 and spots[0].z == -20.002, 'x, y the plane, z the height');
+assert(spots[0].zone == 'EAST_RONFAURE' and spots[31].zone == 'IFRITS_CAULDRON');
+assert(spots[1] == nil and spots[2] == nil, 'only the warp block');
+assert(M.same_zone('IFRITS_CAULDRON', "Ifrit's Cauldron"));
+assert(M.same_zone('THE_SANCTUARY_OF_ZITAH', "The Sanctuary of Zi'Tah"));
+assert(not M.same_zone('EAST_RONFAURE', 'East Sarutabaruta'));
+
 -- Zones by name, as the game spells them: no apostrophes.
 local GAME = { ['east ronfaure'] = 101, ['ifrits cauldron'] = 205, ['lufaise meadows'] = 24 };
 local function find(name)
@@ -137,4 +161,20 @@ end
 assert(planned == rows, ('%d of %d Unity rows planned'):format(planned, rows));
 assert(gated == 4, ('%d destinations gated on a key item'):format(gated));
 
-print(('test_unity: ok (%d Unity rows%s)'):format(rows, real and ', checked against unitywarp.xml' or ''));
+-- With the server beside this checkout: every destination's menu option has a
+-- landing spot there, in the zone its alias names, for --pos to stand on.
+local sf = io.open('../../../../../catseyexi/scripts/globals/unity.lua', 'rb');
+local server = sf and M.parse_server(sf:read('*a')) or nil;
+if (sf ~= nil) then
+    sf:close();
+end
+if (server ~= nil and real ~= nil) then
+    for _, d in ipairs(M.plan(WARPS, real, function () return nil; end, UNLOCKS.UNITY_KEYS)) do
+        local s = server[d.param];
+        assert(s ~= nil, d.alias .. ': no landing spot under option ' .. tostring(d.param));
+        assert(M.same_zone(s.zone, d.alias), d.alias .. ': the spot is in ' .. s.zone);
+    end
+end
+
+print(('test_unity: ok (%d Unity rows%s%s)'):format(rows, real and ', checked against unitywarp.xml' or '',
+                                                     server and ' and the server\'s landing spots' or ''));
