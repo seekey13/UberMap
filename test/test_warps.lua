@@ -141,6 +141,9 @@ for zone in pairs(fluxZid) do
 end
 
 assert(byType.runic == 6, ('%d Runic Portal rows, expected 6'):format(byType.runic));
+-- Every expansion's Unity Concord destinations, one per zone: Uberwarp's
+-- unitywarp.xml lists 49 zones (test_unlocks checks the names against it).
+assert(byType.unity == 49, ('%d Unity Concord rows, expected 49'):format(byType.unity));
 
 print(('warps OK: %d zones, %d rows (%d home, %d guide, %d unity, %d abyssea, %d conflux, %d runic)')
       :format(zones, rows, byType.home, byType.guide, byType.unity, byType.abyssea,

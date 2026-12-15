@@ -771,6 +771,9 @@ local ui = T{
     -- eight are in reach; 0 is no zone, which no row's 'zid' is.
     near_zid    = 0,
     orders      = false,     -- assault orders held as of last poll: no Runic Portal
+    -- unlocks.UNITY_KEYS id -> carried, as of last poll.  An id not in it yet
+    -- gates nothing, so the Unity rows stay open until the player is read.
+    keys        = {},
     -- The EXP Guide errand's whole state, shaped and stepped by lib/guide.lua.
     -- Kept out here rather than inside that file so the map can read
     -- errand.has_warp for the Instant Warp icon it draws.
@@ -1307,6 +1310,11 @@ local function poll_near(now)
     for _, id in ipairs(unlocks.ORDERS) do
         ui.orders = ui.orders or (player ~= nil and player:HasKeyItem(id));
     end
+    if (player ~= nil) then
+        for _, key in pairs(unlocks.UNITY_KEYS) do
+            ui.keys[key.id] = player:HasKeyItem(key.id);
+        end
+    end
     local kind = near_warp_type(ui.near_zid);
     if (kind ~= ui.near_kind) then
         ui.near_kind = kind;
@@ -1728,12 +1736,17 @@ local ZONES = {
 };
 
 --[[
-* The size a zone texture is created at, for D3DX: the file's own when Full
-* Size Zone Maps is on, else HALF on a side.  The art on disk is never
-* touched; the switch only decides how much of it is kept in memory.
+* The size sheet s's texture is created at, for D3DX: the file's own when Full
+* Size Zone Maps is on, else HALF on a side, or the file's own where that is
+* smaller (the game's maps are 512), so a small map is never blown up.  The
+* art on disk is never touched; the switch only decides how much of it is kept
+* in memory.
 --]]
-function ZONES.size()
-    return cfg.zone_full and C.D3DX_DEFAULT or ZONES.HALF;
+function ZONES.size(s)
+    if (cfg.zone_full) then
+        return C.D3DX_DEFAULT;
+    end
+    return math.min(ZONES.HALF, s.px or ZONES.HALF);
 end
 
 function ZONES.load()
@@ -1774,7 +1787,15 @@ function ZONES.get(label)
             s.path  = ('%s/assets/%s'):fmt(addon.path, s.asset);
             local f = io.open(s.path, 'rb');
             if (f ~= nil) then
+                -- The larger side, out of the PNG's IHDR, for ZONES.size.
+                local head = f:read(24) or '';
                 f:close();
+                if (head:sub(13, 16) == 'IHDR') then
+                    local a, b, c, d = head:byte(17, 20);
+                    local e, g, h, i = head:byte(21, 24);
+                    s.px = math.max(((a * 256 + b) * 256 + c) * 256 + d,
+                                    ((e * 256 + g) * 256 + h) * 256 + i);
+                end
                 table.insert(sheets, s);
             end
         end
@@ -1866,13 +1887,32 @@ end
 * Whether the row's destination is one the player has stood at.  One that is
 * not draws red and takes no press: the /uw for it would be turned down at
 * the NPC, and a row that looks live but does nothing reads as a broken map.
-* A Runic Portal is turned down the same way while assault orders are held.
+* A Runic Portal is turned down the same way while assault orders are held,
+* and a Unity Concord destination while its key item is not carried.
 --]]
+local function unity_key(label, row)
+    return (row.type == 'unity') and unlocks.UNITY_KEYS[warp_alias(label, row)] or nil;
+end
+
 local function warp_known(label, row)
     if (row.type == 'runic' and ui.orders) then
         return false;
     end
+    local key = unity_key(label, row);
+    if (key ~= nil and ui.keys[key.id] == false) then
+        return false;
+    end
     return unlocks.known(row.type, warp_alias(label, row), ui.masks);
+end
+
+-- What a rose row says when the cursor stops on it: its type's line, or for a
+-- Unity row the key item it is waiting on.
+local function lock_tip(label, row)
+    local key = unity_key(label, row);
+    if (key ~= nil) then
+        return ('No %s - the Unity Concord only sends its holders here'):fmt(key.name);
+    end
+    return LOCK_TIP[row.type];
 end
 
 --[[
@@ -1973,7 +2013,8 @@ end
 * list draws it with that zone's name and that kind's icon.
 *
 * Hung off one table, fw, along with the widget's helpers below, rather than
-* standing as locals of their own: the main chunk is at Lua's cap of 200.
+* standing as locals of their own: the main chunk is close to LuaJIT's cap of
+* 200 locals.
 --]]
 local fw = {
     CANCEL     = { cancel = true },
@@ -3300,7 +3341,7 @@ local function draw_fav_list(px, py, m, mouse_x, mouse_y, opts)
                       and mouse_y >= ry and mouse_y < ry + pitch;
         if (over) then
             hot_i, hot_live = i, live and known;
-            hot_lock = (not known) and LOCK_TIP[f.type] or nil;
+            hot_lock = (not known) and lock_tip(f.key, f) or nil;
             hot_fixed = slot(i) == nil;
         end
         -- The selection, and the row under the cursor -- or while one is
@@ -3987,7 +4028,7 @@ local function draw_warp_popup(origin_x, origin_y, view_w, view_h, mouse_x, mous
                 if (over) then
                     hot_any  = r;
                     hot_ry   = ry;
-                    hot_lock = (not known) and LOCK_TIP[r.type] or nil;
+                    hot_lock = (not known) and lock_tip(ui.warp.label, r) or nil;
                     -- The marker this row stands for lights next frame.  A
                     -- row on another sheet brings that tab forward first, so
                     -- the marker it lights is one on screen.
@@ -4240,7 +4281,7 @@ function ZONES.texture(s)
             ZONES.tex[old] = nil;
             collectgarbage();
         end
-        local size = ZONES.size();
+        local size = ZONES.size(s);
         local tex, w, h = load_asset(s.asset, size, size);
         e = { tex = tex, w = tonumber(w) or 1, h = tonumber(h) or 1, used = 0 };
         ZONES.tex[s.asset] = e;
@@ -4688,9 +4729,9 @@ function ZONES.markers(origin_x, origin_y, view_w, view_h, over_map)
     end
 
     -- Why a rose marker will not go, the way its row's tooltip says.
-    if (hot ~= nil and not ui.gp_active and LOCK_TIP[hot.row.type] ~= nil
-        and not warp_known(zone.label, hot.row)) then
-        st.tooltip(LOCK_TIP[hot.row.type]);
+    local tip = (hot ~= nil) and lock_tip(zone.label, hot.row) or nil;
+    if (tip ~= nil and not ui.gp_active and not warp_known(zone.label, hot.row)) then
+        st.tooltip(tip);
     end
 
     -- Ctrl is the editor's chord, so a ctrl press is not a send.

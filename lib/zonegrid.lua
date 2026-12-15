@@ -217,7 +217,7 @@ end
 * cannot be told.  The game says which zone the player is in but not which of
 * its maps, so this only answers where exactly one sheet is of that zone: stood
 * inside Abyssea - Konschtat, Konschtat Highlands opens on the Abyssea sheet,
-* while Caedarva Mire's two maps leave it to the last one looked at.
+* while Caedarva Mire's three maps leave it to the last one looked at.
 --]]
 function G.here_key(sheets, zid)
     local key = nil;
@@ -354,10 +354,12 @@ end
 --[[
 * Sets a warp row's 'map' and 'xy' in the source of lib/warps.lua: 'key' is the
 * point label the row hangs off, 'row' says which by its type and label, 'map'
-* is nil for a row of a one-map zone, and 'xy' is { u, v }.  Returns the new
-* source, or nil and why.
+* is nil for a row of a one-map zone, and 'xy' is { u, v }.  'pos', if given,
+* is the grid reference to set, e.g. '(K-9)': it replaces the row's own, or
+* goes in after the label of a row that has none.  Returns the new source, or
+* nil and why.
 --]]
-function G.patch_row(src, key, row, map, xy)
+function G.patch_row(src, key, row, map, xy, pos)
     local lines, nl = split(src);
     local at = block_at(lines, key);
     if (at == nil) then
@@ -367,6 +369,14 @@ function G.patch_row(src, key, row, map, xy)
     for i = at, #lines do
         local line = lines[i];
         if (i > at and field(line, 'type') == row.type and field(line, 'label') == row.label) then
+            if (pos ~= nil) then
+                local set = ("pos = '%s'"):format(pos):gsub('%%', '%%%%');
+                local n;
+                line, n = line:gsub("pos%s*=%s*'[^']*'", set, 1);
+                if (n == 0) then
+                    line = line:gsub("(label%s*=%s*(['\"]).-%2)", '%1, ' .. set, 1);
+                end
+            end
             -- Old values out first, so the first '}' left is the row's own.
             line = line:gsub(',%s*xy%s*=%s*%b{}', ''):gsub(',%s*map%s*=%s*%d+', '');
             local head, tail = line:match('^(%s*{.-)(%s*}.*)$');

@@ -16,8 +16,8 @@
 * Points 96 bits in and Survival Guides 160; both bases are taken back off
 * here.
 *
-* Unity Concords carry no bitflag at all -- every Unity destination is open to
-* a member -- so nothing gates them.
+* Unity Concords have no bit in that block.  Four of their destinations are
+* gated on a key item instead, which is read off the player: see UNITY_KEYS.
 --]]
 
 local unlocks = {};
@@ -36,6 +36,24 @@ unlocks.REGION = {
 -- Runic Portals carry no mask here either: their bitflags count from the
 -- portal's own menu, not the 0x63 block, so nothing below gates them.
 unlocks.ORDERS = { 762, 763, 764, 765, 766, 878 };
+
+--[[
+* The Unity Concord destinations the server sends only to a player carrying a
+* key item, keyed by the alias the /uw line carries: Wajaom Woodlands and Mount
+* Zhayolm take the boarding permit, Alzadaal Undersea Ruins and Caedarva Mire
+* the Captain Wildcat badge.  Every other Unity destination, the Elshimo
+* jungles and caves included, is open to every member.
+*
+* Uberwarp marks the same four in unitywarp.xml (bitflags 261 and 262), but
+* those bits come in with the Unity NPC's own menu, which the map has to answer
+* ahead of.  The key item says the same thing from anywhere.
+--]]
+unlocks.UNITY_KEYS = {
+    ["Wajaom Woodlands"]        = { id = 781, name = 'boarding permit' },
+    ["Mount Zhayolm"]           = { id = 781, name = 'boarding permit' },
+    ["Alzadaal Undersea Ruins"] = { id = 909, name = 'Captain Wildcat badge' },
+    ["Caedarva Mire"]           = { id = 909, name = 'Captain Wildcat badge' },
+};
 
 -- alias -> { byte, mask }, per warp type.  Empty until load() reads the files,
 -- and an empty one gates nothing.

@@ -28,6 +28,15 @@ The **Past**/**Present** switch at the head of the toolbar swaps between the two
 
 Left-click a zone point — for a panel of that zone's destinations, or for a few zones, [a map of its own](#zone-maps). Clicking a row sends a Uberwarp command and closes the panel:
 
+**Unity Concord** rows sit on all 49 zones a Unity Concord sends to, from every expansion, and send `/uw uc <zone>`, e.g. `/uw uc Yuhtunga Jungle`. They go live at any Unity Concord. Four of them need a key item, and read red without it:
+
+| Zone | Key item |
+| --- | --- |
+| Wajaom Woodlands, Mount Zhayolm | Boarding permit |
+| Alzadaal Undersea Ruins, Caedarva Mire | Captain Wildcat badge |
+
+The rest, the Elshimo zones included, are open to everyone.
+
 **Abyssea** rows sit on the zone whose Cavernous Maw leads there, at the maw itself — **Konschtat Highlands** (I-12), **La Theine Plateau** (E-4) and **Tahrongi Canyon** (H-12). Each sends `/uw aw <zone>`, naming the Vana'diel zone Uberwarp files the destination under rather than the Abyssea area, e.g. `/uw aw Konschtat Highlands`. The command is taken at a teleporter, so a row goes live when you stand at Ivan in Port San d'Oria, Ernst in Port Bastok, Willis in Port Windurst, Kierron in Heavens Tower, Vincent in Ru'Lude Gardens or Horst in Port Jeuno.
 
 **Conflux** rows sit on those same three zones, eight to a set, and send `/uw ab <number>` — the number alone, because a Veridical Conflux only ever travels to the other seven standing in the same Abyssea area. Their grid references are places inside that area rather than on the map you clicked, so they read as a directory of where the eight are:
@@ -67,26 +76,30 @@ They go live at the **Runic Portal** in the Chamber of Passage, Aht Urhgan White
 | Normal | Travels now |
 | **Teal** | Already on your favorites list. Map's warp panel only — the favorites list is nothing but favorites |
 | Grey | Wrong kind of NPC for where you stand, or a conflux in another Abyssea area; the icon says what to walk up to |
-| **Red** | Never registered, or a Runic Portal while you hold assault orders; takes no click from anywhere, hover says why. Outranks the teal, so a saved row you cannot reach still reads red |
+| **Red** | Never registered, a Runic Portal while you hold assault orders, or a Unity Concord destination whose key item you do not carry; takes no click from anywhere, hover says why. Outranks the teal, so a saved row you cannot reach still reads red |
 
 ## Zone maps
 
-Most zone points open into a map of their own instead of a panel. Click one (or **A** on it) and the view glides down into the zone, and the zone's map fades in over the last of the glide. Every warp the zone holds becomes a marker at its spot on that map. That's 93 of the points with warps. The rest keep their panel on the world map, mostly because Remapster has no map for them yet (Kazham, Rabao, Fei'Yin and others).
+Most zone points open into a map of their own instead of a panel. Click one (or **A** on it) and the view glides down into the zone, and the zone's map fades in over the last of the glide. Every warp the zone holds becomes a marker at its spot on that map. That's 135 of the 137 points with warps. Pso'Xja and Delkfutt Tower keep their panel on the world map: Pso'Xja's Home Point has no grid reference, and the Delkfutt Tower point holds warps of two zones.
 
-- **Markers** are the warp's own icon, the same size at every zoom. Click one to send its warp, right-click it for the favorites menu. The ring says what the row's colour says in the panel: **red** never registered, **teal** on your favorites, faded for the wrong kind of NPC. Hover one for its name.
-- **Tabs** run under the toolbar: **World map** to go back out, then one tab per map with a count of the warps on it. A zone drawn as several maps lists them all: Caedarva Mire's two islands, Windurst Waters' north and south. The three Abyssea zones list their Abyssea area as a second map, which is where the eight confluxes are. **LB** / **RB** or **[** / **]** step the tabs.
+- **Markers** are the warp's own icon, the same size at every zoom. Click one to send its warp, right-click it for the favorites menu. The ring says what the row's colour says in the panel: **red** never registered, barred by assault orders or waiting on a key item, **teal** on your favorites, faded for the wrong kind of NPC. Hover one for its name.
+- **Tabs** run under the toolbar: **World map** to go back out, then one tab per map with a count of the warps on it. A zone drawn as several maps lists each one a warp is on: Caedarva Mire's and Ifrit's Cauldron's three, Windurst Waters' north and south, two each for Den of Rancor, Fei'Yin and Quicksand Caves, and the second map of Kuftal Tunnel, Gustav Tunnel and Temple of Uggalepih (the fourth of Sea Serpent Grotto and Garlaige Citadel) for their Unity Concord. The three Abyssea zones list their Abyssea area as a second map, which is where the eight confluxes are. **LB** / **RB** or **[** / **]** step the tabs.
 - **The warp list** stays docked under the tabs and covers every map, with a header for each. Hover a row and its marker lights, switching tabs if the row is on another map. Hover a marker and its row lights. Clicking a row sends it, as on the world map.
 - **Leaving:** wheel back out, press **B** or **Esc**, or click **World map**. Any of these glides back to the zone's region with the zone still hovered, so **A** goes straight back in.
 
 A zone opens on the map you're standing in if the game can tell, otherwise on the one you last looked at. Searching takes you out to the world map, and so does the past/present switch.
 
-The art is the [Remapster](https://github.com/AkadenTK/remapster_maps) pack (`minimaps/ffxidb/`), reduced to 256 colours to keep the download small and kept in `assets/zones/` under Remapster's own `<zone id>_<map>.png` names. A point whose art isn't there keeps its panel on the world map. **Full Size Zone Maps** on the config panel trades sharpness for memory; see [Config panel](#config-panel). The art is licensed CC BY-SA 4.0; see [assets/zones/NOTICE.md](assets/zones/NOTICE.md).
+The art is the [Remapster](https://github.com/AkadenTK/remapster_maps) pack (`minimaps/ffxidb/`), reduced to 256 colours to keep the download small and kept in `assets/zones/` under Remapster's own `<zone id>_<map>.png` names. A point whose art isn't there keeps its panel on the world map. **Full Size Zone Maps** on the config panel trades sharpness for memory; see [Config panel](#config-panel). The Remapster art is licensed CC BY-SA 4.0; see [assets/zones/NOTICE.md](assets/zones/NOTICE.md).
+
+Remapster has no map for 42 of the points, Kazham, Rabao, Fei'Yin and most `[S]` zones among them. Their art is the map the game itself shows, 512 pixels across where Remapster's are 2048, so they don't zoom in as far. `luajit tools/gamemaps.lua`, run from the addon's folder in a git checkout (release archives leave `tools/` out), draws it: every sheet `lib/zonemaps.lua` lists with no file in `assets/zones/` is read out of the game's own map file and written as a PNG. Which file holds a map comes from the game's map table in `FFXiMain.dll`. The tool finds the file through the game's `VTABLE.DAT` and `FTABLE.DAT`, the way the game does, reading the server's `catseyexi` overlay first, then the game's folder. Map packs are left out. It writes lossless PNGs, compressed when LuaJIT can load `zlib1.dll` (Git for Windows has one). The ones that ship were then reduced to 256 colours like the Remapster art; see [NOTICE.md](assets/zones/NOTICE.md). A sheet that already has art is left alone; `--force 204_1,205_3` draws those again. `--dry` lists without writing, and `--game`, `--overlay` and `--dll` name other folders.
 
 ### Placing markers
 
 Markers start in the middle of the grid square their row's reference names, e.g. `(K-9)`. With `/um edit` on, **ctrl**+drag a marker on a zone map to put it exactly where the NPC stands. Letting go writes the spot back to that row in `lib/warps.lua`, touching only that one line. A readout in the bottom-left gives the grid reference under the cursor.
 
 On the world map, **ctrl**+click a zone point that has a zone map and its art is laid over the world at half strength, with a **Span** slider under the point's fields. Drag it until the two line up. Letting go writes it to `lib/zonemaps.lua`.
+
+The warp markers can also be placed from the data, with no game running: `luajit tools/place.lua` (any Lua 5.1+ will do), run from the addon's folder in a git checkout. Each row gets the spot its warp is about. Home Points and Survival Guides come from Uberwarp's `homepoint.xml` and `survivalguide.xml`, the crystal or the guide itself. Confluxes come from `abysseaconflux.xml`, where its warp lands. The Unity Concord and Runic Portal rows use where the server's `scripts/globals/unity.lua` and `teleports.lua` set you down, and the Abyssea rows use the zone's Cavernous Maw in `sql/npc_list.sql`. Each spot goes onto the game's own map table, which the script reads out of `FFXiMain.dll` on disk, so the square it lands in is the one `<pos>` gives. It writes `xy`, `pos`, and `map` where the zone map has several sheets, to each row in `lib/warps.lua`. The one thing the files can't say is which of a zone's maps a spot is on. The script takes the row's own `map`, the zone map's one sheet, or the map that puts the spot in the row's grid square, and lists any row it can't settle (Pso'Xja's Home Point). `--dry` lists the changes without writing, and `--only home,guide,unity,abyssea,conflux,runic` takes some of the types. It looks for the Uberwarp xmls in `G:/VanaCore/resources/ashitahelper/uberwarp`, then beside this checkout. It looks for the server's files in `catseyexi` beside `catseyexi-client`, and for the DLL in `catseyexi-client/Game`. `--uberwarp`, `--server` and `--dll` name others. A spot the data gets wrong is corrected in the script's `FIXES` table. The server lands Aydeewa Subterrane's Unity warp at Z +87.5, on roots with no map, where -87.5 is beside the Survival Guide. Older copies of `homepoint.xml`, the one beside this checkout included, put Lower Jeuno's Home Point #2 where no crystal stands. A fix is made only while the data still gives the wrong spot. If the data gives some third spot, the row is listed rather than written, so the fix gets checked again.
 
 ## Toolbar
 
@@ -131,7 +144,7 @@ The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings
 | EXP Guide Pickup | Take an Instant Warp scroll off a guide you walk past, see below. On by default |
 | Search Focus On Open | The search box takes the keyboard the frame the map opens, so you can type straight away. Off by default: while it holds the caret the map takes no clicks to pan or zoom |
 | Hide Uberwarp Chat | Drop Uberwarp's `[Uberwarp:<module>]` lines from the log, errors included. On by default; untick it when a warp misbehaves and you want the reason |
-| Full Size Zone Maps | Load zone maps at the size their art ships at. Off loads each at half that (1024 px for the Remapster maps), a quarter of the memory, for a machine that stutters on the full ones. The files themselves are never changed. On by default |
+| Full Size Zone Maps | Load zone maps at the size their art ships at. Off loads each at no more than 1024 px a side, half the Remapster maps' size and a quarter of their memory, for a machine that stutters on the full ones. The maps drawn from the game's own are 512 px and load at that either way. The files themselves are never changed. On by default |
 
 The switches save the moment they are clicked, rather than on the mouse coming up like the sliders and pickers.
 

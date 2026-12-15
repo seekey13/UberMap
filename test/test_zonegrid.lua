@@ -172,6 +172,15 @@ assert(out:find("pos = '(A-1)', xy = { 0.1000, 0.1000 } },", 1, true));
 assert(out:find("pos = '(G-6)', xy = { 0.1, 0.2 } },", 1, true), 'Zone A was touched');
 assert(G.patch_row(src, 'Zone C', { type = 'home', label = 'Home Point #1' }) == nil);
 assert(G.patch_row(src, 'Zone D', { type = 'home', label = 'Home Point #1' }) == nil);
+-- A grid reference: the row's own replaced, or put in after a label that has
+-- none, whichever quotes the label is in.
+out = G.patch_row(src, 'Zone A', { type = 'guide', label = 'Survival Guide' }, nil, { 0.25, 0.5 }, '(H-7)');
+assert(out:find("label = 'Survival Guide', pos = '(H-7)', xy = { 0.2500, 0.5000 } },", 1, true));
+assert(out:find("label = 'Home Point #1', pos = '(E-9)' },", 1, true), 'only that row');
+local nopos = "return {\n    [\"Pso'Xja\"] = {\n        { type = 'home', label = \"Home Point #1\" },\n    },\n};\n";
+out = G.patch_row(nopos, "Pso'Xja", { type = 'home', label = 'Home Point #1' }, 3, { 0.5, 0.5 }, '(%-1)');
+assert(out:find("label = \"Home Point #1\", pos = '(%-1)', map = 3, xy = { 0.5000, 0.5000 } },", 1, true),
+       'a % in the reference is kept as it is');
 -- CRLF in, CRLF out.
 local crlf = src:gsub('\n', '\r\n');
 out = G.patch_row(crlf, 'Zone A', { type = 'home', label = 'Home Point #1' }, nil, { 0.5, 0.5 });
@@ -306,6 +315,46 @@ assert(sheet_of('Tavnazian Safehold', 'Survival Guide') == '26_2');
 assert(sheet_of('Arrapago Reef', 'Survival Guide') == '54_1');
 assert(sheet_of('Arrapago Reef', 'Ilrusi Atoll Staging Point') == '54_10');
 assert(sheet_of('Castle Zvahl Keep', 'Home Point #1') == '162_4');
+-- The Unity Concords that land past the map the zone's other warps are on, each
+-- picked by the map title Remapster draws and bg-wiki's Unity Warp column.
+-- Unity Concords are not drawn, so the square was checked for the passage or
+-- zone line the warp lands beside: Caedarva's at the way into Alzadaal.
+assert(sheet_of('Caedarva Mire', 'Unity Concord') == '79_4');
+assert(sheet_of('Gustav Tunnel', 'Survival Guide') == '212_1');
+assert(sheet_of('Gustav Tunnel', 'Unity Concord') == '212_2');
+assert(sheet_of('Kuftal Tunnel', 'Survival Guide') == '174_1');
+assert(sheet_of('Kuftal Tunnel', 'Unity Concord') == '174_2');
+assert(sheet_of('Sea Serpent Grotto', 'Survival Guide') == '176_1');
+assert(sheet_of('Sea Serpent Grotto', 'Unity Concord') == '176_4');
+assert(sheet_of('Temple of Uggalepih', 'Survival Guide') == '159_1');
+assert(sheet_of('Temple of Uggalepih', 'Unity Concord') == '159_2');
+-- Garlaige's Unity warp was taken in game: it lands on the game's map 16,
+-- Remapster's 200_16, which the art titles Map #4.
+assert(sheet_of('Garlaige Citadel', 'Survival Guide') == '200_1');
+assert(sheet_of('Garlaige Citadel', 'Unity Concord') == '200_16');
+-- And the ones that share their zone's only sheet: Bostaunieux's Map #2 is
+-- Remapster's 167_16, the one its Survival Guide is already on.
+assert(sheet_of('Bostaunieux Oubliette', 'Unity Concord') == '167_16');
+assert(sheet_of('Alzadaal Undersea Ruins', 'Unity Concord') == '72_5');
+assert(sheet_of('Aydeewa Subterrane', 'Unity Concord') == '68_2');
+assert(sheet_of('The Boyahda Tree', 'Unity Concord') == '153_2');
+-- The game's own maps, for the points Remapster has none of.  Fei'Yin's three
+-- maps share one grid, so the data puts Home Point #2 in (I-5) on all of
+-- them; map 15 is the one that draws the passage it stands in.
+assert(sheet_of("Fei'Yin", 'Home Point #1') == '204_1');
+assert(sheet_of("Fei'Yin", 'Home Point #2') == '204_15');
+-- Carpenters' Landing's map 0 is an untitled copy of map 1, the one the game lists.
+assert(sheet_of("Carpenters' Landing", 'Survival Guide') == '2_1');
+-- Ordelle's Caves' maps 1, 14 and 15 share one grid; map 1 draws the passage
+-- the Survival Guide stands in, by the way out to La Theine.
+assert(sheet_of("Ordelle's Caves", 'Survival Guide') == '193_1');
+assert(sheet_of("Ifrit's Cauldron", 'Home Point #1') == '205_18');
+assert(sheet_of("Ifrit's Cauldron", 'Survival Guide') == '205_4');
+assert(sheet_of("Ifrit's Cauldron", 'Unity Concord') == '205_3');
+assert(sheet_of('Quicksand Caves', 'Home Point #1') == '208_4');
+assert(sheet_of('Quicksand Caves', 'Home Point #2') == '208_1');
+assert(sheet_of('Den of Rancor', 'Home Point #2') == '160_6');
+assert(sheet_of('Den of Rancor', 'Unity Concord') == '160_2');
 
 -- The art ships with the addon now, so a sheet listed with no file behind it
 -- is a mistake, not a zone still waiting for art: it would drop its tab and
