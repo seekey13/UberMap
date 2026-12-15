@@ -1,6 +1,3 @@
-# tools/guides.mjs's last run
-tools/guides.report.json
-
 # Compiled Lua sources
 luac.out
 
@@ -41,9 +38,3 @@ luac.out
 *.i*86
 *.x86_64
 *.hex
-
-# tools/homepoints.mjs's last run
-tools/homepoints.report.json
-
-# tools/unity.mjs's last run
-tools/unity.report.json

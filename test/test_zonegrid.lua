@@ -172,6 +172,15 @@ assert(out:find("pos = '(A-1)', xy = { 0.1000, 0.1000 } },", 1, true));
 assert(out:find("pos = '(G-6)', xy = { 0.1, 0.2 } },", 1, true), 'Zone A was touched');
 assert(G.patch_row(src, 'Zone C', { type = 'home', label = 'Home Point #1' }) == nil);
 assert(G.patch_row(src, 'Zone D', { type = 'home', label = 'Home Point #1' }) == nil);
+-- A grid reference: the row's own replaced, or put in after a label that has
+-- none, whichever quotes the label is in.
+out = G.patch_row(src, 'Zone A', { type = 'guide', label = 'Survival Guide' }, nil, { 0.25, 0.5 }, '(H-7)');
+assert(out:find("label = 'Survival Guide', pos = '(H-7)', xy = { 0.2500, 0.5000 } },", 1, true));
+assert(out:find("label = 'Home Point #1', pos = '(E-9)' },", 1, true), 'only that row');
+local nopos = "return {\n    [\"Pso'Xja\"] = {\n        { type = 'home', label = \"Home Point #1\" },\n    },\n};\n";
+out = G.patch_row(nopos, "Pso'Xja", { type = 'home', label = 'Home Point #1' }, 3, { 0.5, 0.5 }, '(%-1)');
+assert(out:find("label = \"Home Point #1\", pos = '(%-1)', map = 3, xy = { 0.5000, 0.5000 } },", 1, true),
+       'a % in the reference is kept as it is');
 -- CRLF in, CRLF out.
 local crlf = src:gsub('\n', '\r\n');
 out = G.patch_row(crlf, 'Zone A', { type = 'home', label = 'Home Point #1' }, nil, { 0.5, 0.5 });
