@@ -44,3 +44,6 @@ luac.out
 
 # tools/homepoints.mjs's last run
 tools/homepoints.report.json
+
+# tools/unity.mjs's last run
+tools/unity.report.json
