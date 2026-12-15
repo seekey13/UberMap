@@ -163,6 +163,17 @@ function M.indexed_rows(data, pic)
     return table.concat(rows);
 end
 
+-- A DXT colour's 5-6-5 bits spread to 8 bits a channel.
+local function rgb565(c)
+    local r, g, b = bit.rshift(c, 11), bit.band(bit.rshift(c, 5), 63), bit.band(c, 31);
+    return r * 8 + bit.rshift(r, 2), g * 4 + bit.rshift(g, 4), b * 8 + bit.rshift(b, 2);
+end
+
+-- Two thirds of the way from b to a.
+local function third(a, b)
+    return math.floor((2 * a + b) / 3);
+end
+
 -- A DXT3 picture's rows top first as RGBA, each with PNG's filter byte.
 function M.dxt3_rows(data, pic)
     local w, h = pic.w, pic.h;
@@ -175,13 +186,10 @@ function M.dxt3_rows(data, pic)
     for by = 0, math.floor(h / 4) - 1 do
         for bx = 0, bw - 1 do
             local b = src + (by * bw + bx) * 16;
-            local c0, c1 = b[8] + b[9] * 256, b[10] + b[11] * 256;
-            cr[0], cg[0], cb[0] = rshift(c0, 11) * 8 + rshift(c0, 13), band(rshift(c0, 5), 63) * 4 + band(rshift(c0, 9), 3),
-                                  band(c0, 31) * 8 + band(rshift(c0, 2), 7);
-            cr[1], cg[1], cb[1] = rshift(c1, 11) * 8 + rshift(c1, 13), band(rshift(c1, 5), 63) * 4 + band(rshift(c1, 9), 3),
-                                  band(c1, 31) * 8 + band(rshift(c1, 2), 7);
-            cr[2], cg[2], cb[2] = math.floor((2 * cr[0] + cr[1]) / 3), math.floor((2 * cg[0] + cg[1]) / 3), math.floor((2 * cb[0] + cb[1]) / 3);
-            cr[3], cg[3], cb[3] = math.floor((cr[0] + 2 * cr[1]) / 3), math.floor((cg[0] + 2 * cg[1]) / 3), math.floor((cb[0] + 2 * cb[1]) / 3);
+            cr[0], cg[0], cb[0] = rgb565(b[8] + b[9] * 256);
+            cr[1], cg[1], cb[1] = rgb565(b[10] + b[11] * 256);
+            cr[2], cg[2], cb[2] = third(cr[0], cr[1]), third(cg[0], cg[1]), third(cb[0], cb[1]);
+            cr[3], cg[3], cb[3] = third(cr[1], cr[0]), third(cg[1], cg[0]), third(cb[1], cb[0]);
             for py = 0, 3 do
                 local picks = b[12 + py];
                 local alphas = b[py * 2] + b[py * 2 + 1] * 256;
@@ -257,7 +265,8 @@ function M.zlib()
         ZLIB = false;
         pcall(ffi.cdef, [[
             unsigned long compressBound(unsigned long sourceLen);
-            int compress2(uint8_t *dest, unsigned long *destLen, const void *source, unsigned long sourceLen, int level);
+            int compress2(uint8_t *dest, unsigned long *destLen,
+                          const void *source, unsigned long sourceLen, int level);
         ]]);
         for _, name in ipairs({ 'zlib1', 'C:/Program Files/Git/mingw64/bin/zlib1.dll', 'z' }) do
             local ok, lib = pcall(ffi.load, name);
