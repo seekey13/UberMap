@@ -79,11 +79,16 @@ local function s16(s, i) local v = u8(s, i) + u8(s, i + 1) * 256; return v >= 32
 * The map table out of FFXiMain.dll's bytes: { zones = { [zid] = { floors,
 * by_floor } }, rows = n }, floors in the game's own order, or nil and why.
 * Each row:  +0 int16 zone  +2 int8 floor  +3 uint8 its place in the list
-* +5 int8 scale (0 ends the table)  +10 int16 x offset  +12 int16 y offset.
+* +4 uint8 flags, whose low four bits pick the base of the map's file id
+* +5 int8 scale (0 ends the table)  +8 int16 the map's file id, from that base
+* +10 int16 x offset  +12 int16 y offset.
 * The DLL is packed, so the code that points at the table can't be read on
 * disk; the table itself is plain data, and starts with West Ronfaure, East
 * Ronfaure and La Theine Plateau (zones 100, 101, 102), map 0 each.
 --]]
+M.FILE_BASE = { [0] = 0x14C0, [1] = 0xD02F, [2] = 0xD417 };
+M.FILE_BASE_ELSE = 0x1592;
+
 function M.map_table(bytes)
     local at, init = nil, 1;
     while (true) do
@@ -112,7 +117,8 @@ function M.map_table(bytes)
             break;
         end
         local f = { zone = s16(bytes, p), floor = s8(bytes, p + 2), place = u8(bytes, p + 3),
-                    scale = math.abs(scale), ox = s16(bytes, p + 10), oy = s16(bytes, p + 12) };
+                    scale = math.abs(scale), ox = s16(bytes, p + 10), oy = s16(bytes, p + 12),
+                    file = s16(bytes, p + 8) + (M.FILE_BASE[u8(bytes, p + 4) % 16] or M.FILE_BASE_ELSE) };
         local z = zones[f.zone];
         if (z == nil) then
             z = { id = f.zone, floors = { }, by_floor = { } };

@@ -21,12 +21,13 @@ local function i16(v)
     v = (v < 0) and v + 65536 or v;
     return string.char(v % 256, math.floor(v / 256));
 end
-local function row(zone, floor, place, scale, ox, oy)
-    return i16(zone) .. string.char(floor % 256, place, 0, scale % 256, 0, 0) .. i16(0) .. i16(ox) .. i16(oy);
+local function row(zone, floor, place, scale, ox, oy, flags, file)
+    return i16(zone) .. string.char(floor % 256, place, flags or 0, scale % 256, 0, 0) .. i16(file or 0)
+        .. i16(ox) .. i16(oy);
 end
 local bytes = 'MZ junk \100\0\0 more junk'
     .. row(100, 0, 1, 1, -312, -248) .. row(101, 0, 1, 1, -200, -248) .. row(102, 0, 1, 1, -256, -248)
-    .. row(68, 2, 2, 2, -256, -272) .. row(68, 1, 1, 2, -112, -416) .. row(68, 1, 3, 2, 0, 0)
+    .. row(68, 2, 2, 2, -256, -272, 0x21, 3) .. row(68, 1, 1, 2, -112, -416, 0, 7) .. row(68, 1, 3, 2, 0, 0)
     .. row(5, 0, 1, -3, -10, 20) .. row(0, 0, 0, 0, 0, 0) .. row(7, 0, 1, 1, 0, 0);
 local T = assert(M.map_table(bytes));
 assert(T.rows == 7, 'up to the row whose scale is 0');
@@ -35,6 +36,9 @@ assert(#T.zones[68].floors == 2, 'a map listed twice is kept once, the first');
 assert(T.zones[68].floors[1].floor == 1 and T.zones[68].floors[2].floor == 2, 'in the game\'s order');
 assert(T.zones[68].by_floor[1].ox == -112 and T.zones[68].by_floor[1].oy == -416);
 assert(T.zones[5].floors[1].scale == 3, 'a negative scale is its size');
+assert(T.zones[68].by_floor[1].file == 0x14C0 + 7, 'the file id, from the base flags 0 pick');
+assert(T.zones[68].by_floor[2].file == 0xD02F + 3, 'only the low four bits of the flags pick the base');
+assert(T.zones[100].by_floor[0].file == 0x14C0);
 assert(M.map_table('no table here') == nil);
 
 -- A spot on a map: u, v as fractions and the grid square <pos> gives.  The
@@ -176,9 +180,9 @@ local function decide(key, zid, floor, map)
     return M.decide({ key = key, map = map }, zid, floor, ZM, G);
 end
 -- No zone map: written, and the row's map left as it was.
-local w = decide('Cape Teriggan', 113, 0, nil);
+local w = decide('Pso\'Xja', 9, 1, nil);
 assert(w.write and w.map == nil and w.note == 'no zone map');
-w = decide('Cape Teriggan', 113, 0, 3);
+w = decide('Pso\'Xja', 9, 1, 3);
 assert(w.write and w.map == 3);
 -- One sheet: written with no map, so long as that sheet is the floor.
 w = decide('Bastok Mines', 234, 0);
@@ -276,6 +280,8 @@ if (dll ~= nil) then
     assert(#ay.floors == 7 and ay.by_floor[2].scale == 2 and ay.by_floor[2].ox == -256 and ay.by_floor[2].oy == -272,
            'Aydeewa Subterrane\'s map 2, as the running game gives it');
     assert(real.zones[102].by_floor[0].ox == -256 and real.zones[102].by_floor[0].oy == -248);
+    -- The files tools/gamemaps.lua drew Kazham's and Fei'Yin's maps from.
+    assert(real.zones[250].by_floor[0].file == 5682 and real.zones[204].by_floor[15].file == 5455);
     checked = (', and the game\'s map table (%d maps)'):format(real.rows);
     if (read(uw .. '/homepoint.xml') ~= nil and read(srv .. '/scripts/enum/zone.lua') ~= nil) then
         local function x(name) return M.parse_xml(read(uw .. '/' .. name)); end
