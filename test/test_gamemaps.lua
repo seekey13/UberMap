@@ -4,7 +4,13 @@
 * becomes.  With the game beside this checkout, it also reads Kazham's map out
 * of the real files.  Run with LuaJIT:
 *     luajit test/test_gamemaps.lua
+* Under any other Lua it says so and passes, since the tool can't run there.
 --]]
+
+if (not pcall(require, 'ffi')) then
+    print('test_gamemaps: skipped (tools/gamemaps.lua needs LuaJIT, for ffi and bit)');
+    return;
+end
 
 local M = assert(loadfile('tools/gamemaps.lua'))();
 M.store = true;
