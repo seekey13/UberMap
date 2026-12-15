@@ -144,7 +144,7 @@ The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings
 | EXP Guide Pickup | Take an Instant Warp scroll off a guide you walk past, see below. On by default |
 | Search Focus On Open | The search box takes the keyboard the frame the map opens, so you can type straight away. Off by default: while it holds the caret the map takes no clicks to pan or zoom |
 | Hide Uberwarp Chat | Drop Uberwarp's `[Uberwarp:<module>]` lines from the log, errors included. On by default; untick it when a warp misbehaves and you want the reason |
-| Full Size Zone Maps | Load zone maps at the size their art ships at. Off loads each at half that (1024 px for the Remapster maps), a quarter of the memory, for a machine that stutters on the full ones. The files themselves are never changed. On by default |
+| Full Size Zone Maps | Load zone maps at the size their art ships at. Off loads each at no more than 1024 px a side, half the Remapster maps' size and a quarter of their memory, for a machine that stutters on the full ones. The maps drawn from the game's own are 512 px and load at that either way. The files themselves are never changed. On by default |
 
 The switches save the moment they are clicked, rather than on the mouse coming up like the sliders and pickers.
 

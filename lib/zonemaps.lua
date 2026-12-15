@@ -186,10 +186,12 @@ return {
         -- map, drawn by tools/gamemaps.lua, so the sheet numbers are the
         -- game's, and a tab's name is the map's place in the game's list.
         -- Each row's map is the one the game's map table puts its spot in
-        -- the row's grid square on (tools/place.lua), but for two zones:
+        -- the row's grid square on (tools/place.lua), but for three zones:
         -- Carpenters' Landing's map 0 is an untitled copy of map 1, and
         -- Fei'Yin's three maps share one grid, so Home Point #2 names map 15,
-        -- the one that draws the passage it stands in.
+        -- the one that draws the passage it stands in.  Ordelle's Caves' maps
+        -- 1, 14 and 15 share one grid too; map 1 is the one that draws the
+        -- passage by the way out to La Theine, where its Survival Guide is.
         ["Beaucedine Glacier [S]"] = { id = 136, sheets = { { map = 0 } } },
         ["Cape Teriggan"] = { id = 113, sheets = { { map = 0 } } },
         ["Carpenters' Landing"] = { id = 2, sheets = { { map = 1 } } },

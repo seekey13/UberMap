@@ -345,6 +345,9 @@ assert(sheet_of("Fei'Yin", 'Home Point #1') == '204_1');
 assert(sheet_of("Fei'Yin", 'Home Point #2') == '204_15');
 -- Carpenters' Landing's map 0 is an untitled copy of map 1, the one the game lists.
 assert(sheet_of("Carpenters' Landing", 'Survival Guide') == '2_1');
+-- Ordelle's Caves' maps 1, 14 and 15 share one grid; map 1 draws the passage
+-- the Survival Guide stands in, by the way out to La Theine.
+assert(sheet_of("Ordelle's Caves", 'Survival Guide') == '193_1');
 assert(sheet_of("Ifrit's Cauldron", 'Home Point #1') == '205_18');
 assert(sheet_of("Ifrit's Cauldron", 'Survival Guide') == '205_4');
 assert(sheet_of("Ifrit's Cauldron", 'Unity Concord') == '205_3');

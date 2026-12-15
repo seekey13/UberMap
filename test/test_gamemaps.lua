@@ -1,8 +1,8 @@
 --[[
 * Self-check for tools/gamemaps.lua, which draws zone map art from the game's
 * own map files: where a file id is, the picture in a map file, and the PNG it
-* becomes.  With the game beside this checkout, it also reads Kazham's map out
-* of the real files.  Run with LuaJIT:
+* becomes.  With the game beside this checkout, it also reads Kazham's map
+* (DXT3) and Fei'Yin's (8-bit) out of the real files.  Run with LuaJIT:
 *     luajit test/test_gamemaps.lua
 * Under any other Lua it says so and passes, since the tool can't run there.
 --]]
@@ -67,6 +67,13 @@ assert(#rgb == 768 and rgb:sub(4, 6) == string.char(255, 0, 0) and rgb:sub(7, 9)
 assert(alpha:byte(1) == 0 and alpha:byte(2) == 255 and alpha:byte(3) == 128, 'the alpha doubled');
 assert(M.indexed_rows(data, pic) == '\0\2\0\0\0' .. '\0\0\0\0\0' .. '\0\0\0\0\0' .. '\0\1\1\1\1',
        'top row first, each led by its filter byte');
+-- Flag 0xB1, the kind every 8-bit map in the game is, has four bytes (10)
+-- ahead of its colours; read as colours, each pixel would take its neighbour's.
+local b1 = dat(0xB1, 4, 4, le32(10) .. pal .. px);
+pic = assert(M.picture(b1));
+assert(pic.kind == 'indexed' and pic.at == M.picture(data).at + 4);
+assert(M.palette(b1, pic) == rgb and select(2, M.palette(b1, pic)) == alpha, '0xB1: the same colours');
+assert(M.indexed_rows(b1, pic) == M.indexed_rows(data, M.picture(data)), '0xB1: the same pixels');
 assert(M.picture('short') == nil);
 assert(select(2, M.picture(dat(0x91, 4, 4, pal))) == 'a short picture');
 assert(select(2, M.picture(dat(0x91, 1, 4, pal .. px))):find('odd picture size'));
@@ -85,6 +92,23 @@ assert(rows:sub(1, 9) == '\0' .. string.char(255, 0, 0, 255) .. string.char(0, 0
 assert(rows:byte(1 + 2 * 4 + 4) == 255, 'alpha 7 is whole too: DXT3 has no 0x80');
 assert(rows:byte(1 + 3 * 4 + 4) == 136, 'below that, doubled');
 assert(select(2, M.picture(dat(0xA1, 4, 4, '1TXD' .. le32(16) .. le32(16) .. block))):find('not DXT3'));
+
+-- Four blocks, each one colour, make an 8 x 8 picture: left to right, then
+-- down.
+local function solid(c)
+    return string.rep('\136', 8) .. string.char(c % 256, math.floor(c / 256)) .. '\0\0' .. '\0\0\0\0';
+end
+local d4 = dat(0xA1, 8, 8, '3TXD' .. le32(64) .. le32(16)
+    .. solid(0xF800) .. solid(0x07E0) .. solid(0x001F) .. solid(0xFFFF));
+rows = M.dxt3_rows(d4, assert(M.picture(d4)));
+assert(#rows == 8 * 33);
+local function pixel(x, y)
+    return rows:sub(y * 33 + 2 + x * 4, y * 33 + 5 + x * 4);
+end
+for _, t in ipairs({ { 0, 0, 255, 0, 0 }, { 3, 3, 255, 0, 0 }, { 4, 0, 0, 255, 0 }, { 7, 3, 0, 255, 0 },
+                     { 0, 4, 0, 0, 255 }, { 3, 7, 0, 0, 255 }, { 4, 4, 255, 255, 255 }, { 7, 7, 255, 255, 255 } }) do
+    assert(pixel(t[1], t[2]) == string.char(t[3], t[4], t[5], 255), ('block order at %d, %d'):format(t[1], t[2]));
+end
 
 -- The PNG's pieces.
 assert(M.crc32('IEND') == 0xAE426082);
@@ -147,7 +171,16 @@ if (v ~= nil and f ~= nil) then
     local kz = read(game .. '/' .. rel);
     pic = assert(M.picture(assert(kz)));
     assert(pic.w == 512 and pic.h == 512 and pic.kind == 'dxt3');
-    checked = ', and Kazham\'s map out of the game\'s files';
+    -- Fei'Yin's map 1, an 8-bit one (0xB1): its colour 0 is the torn edge's
+    -- opaque black, where reading the four bytes as colours makes it clear.
+    rel = M.rel(5454, { [1] = { v = v, f = f } });
+    assert(rel == 'ROM/18/37.DAT', tostring(rel));
+    local fy = assert(read(game .. '/' .. rel));
+    pic = assert(M.picture(fy));
+    assert(pic.w == 512 and pic.h == 512 and pic.kind == 'indexed');
+    local fy_rgb, fy_alpha = M.palette(fy, pic);
+    assert(fy_rgb:sub(1, 3) == '\0\0\0' and fy_alpha:byte(1) == 255, 'Fei\'Yin\'s colour 0 is opaque black');
+    checked = ', and Kazham\'s and Fei\'Yin\'s maps out of the game\'s files';
 end
 
 print(('test_gamemaps: ok (zlib %s%s)'):format(M.zlib() and 'found' or 'not found', checked));

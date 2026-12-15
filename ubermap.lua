@@ -1736,12 +1736,17 @@ local ZONES = {
 };
 
 --[[
-* The size a zone texture is created at, for D3DX: the file's own when Full
-* Size Zone Maps is on, else HALF on a side.  The art on disk is never
-* touched; the switch only decides how much of it is kept in memory.
+* The size sheet s's texture is created at, for D3DX: the file's own when Full
+* Size Zone Maps is on, else HALF on a side, or the file's own where that is
+* smaller (the game's maps are 512), so a small map is never blown up.  The
+* art on disk is never touched; the switch only decides how much of it is kept
+* in memory.
 --]]
-function ZONES.size()
-    return cfg.zone_full and C.D3DX_DEFAULT or ZONES.HALF;
+function ZONES.size(s)
+    if (cfg.zone_full) then
+        return C.D3DX_DEFAULT;
+    end
+    return math.min(ZONES.HALF, s.px or ZONES.HALF);
 end
 
 function ZONES.load()
@@ -1782,7 +1787,15 @@ function ZONES.get(label)
             s.path  = ('%s/assets/%s'):fmt(addon.path, s.asset);
             local f = io.open(s.path, 'rb');
             if (f ~= nil) then
+                -- The larger side, out of the PNG's IHDR, for ZONES.size.
+                local head = f:read(24) or '';
                 f:close();
+                if (head:sub(13, 16) == 'IHDR') then
+                    local a, b, c, d = head:byte(17, 20);
+                    local e, g, h, i = head:byte(21, 24);
+                    s.px = math.max(((a * 256 + b) * 256 + c) * 256 + d,
+                                    ((e * 256 + g) * 256 + h) * 256 + i);
+                end
                 table.insert(sheets, s);
             end
         end
@@ -4268,7 +4281,7 @@ function ZONES.texture(s)
             ZONES.tex[old] = nil;
             collectgarbage();
         end
-        local size = ZONES.size();
+        local size = ZONES.size(s);
         local tex, w, h = load_asset(s.asset, size, size);
         e = { tex = tex, w = tonumber(w) or 1, h = tonumber(h) or 1, used = 0 };
         ZONES.tex[s.asset] = e;

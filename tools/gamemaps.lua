@@ -8,7 +8,7 @@
 * lib/zonemaps.lua lists and assets/zones/ has no file for is drawn from the
 * map the game itself shows there, and written as assets/zones/<zone>_<map>.png.
 * A sheet that already has art is left alone, so the Remapster files stay as
-* they are; --force names sheets (79_1,238_2) to draw again anyway.
+* they are; --force names sheets (204_1,205_3) to draw again anyway.
 *
 * Which file holds a map comes from the game's map table, which tools/place.lua
 * reads out of FFXiMain.dll on disk.  The file id goes to a path the way the
@@ -24,6 +24,9 @@
 * 16-byte name, a BITMAPINFOHEADER, then
 *   flag 0xA1:  'DXT3' backwards, the data's size, a block size, DXT3 blocks,
 *               top row first
+*   flag 0xB1:  four bytes more (always 10), then as below.  Every 8-bit map
+*               in the game's table is this kind; read without the four bytes,
+*               each pixel takes the colour beside its own
 *   otherwise:  256 colours of 4 bytes (blue, green, red, alpha), then a byte
 *               a pixel, bottom row first
 * Either way the alpha is the game's half scale, whole at 0x80, so it is
@@ -134,6 +137,9 @@ function M.picture(data)
             return nil, 'a short DXT3 picture';
         end
         return { w = w, h = h, kind = 'dxt3', at = body + 13, size = size };
+    end
+    if (flag == 0xB1) then
+        body = body + 4;
     end
     if (body + 1024 + w * h > n) then
         return nil, 'a short picture';
@@ -397,6 +403,17 @@ local function main(argv)
     local maps  = assert(place.map_table(assert(read(dll), 'cannot read ' .. dll .. ': name it with --dll')));
     local zm    = dofile(root .. '/lib/zonemaps.lua');
     local zg    = dofile(root .. '/lib/zonegrid.lua');
+    local keys  = { };
+    for _, entry in pairs(zm.zones) do
+        for _, s in ipairs(zg.sheets(entry, zm.grid)) do
+            keys[s.key] = true;
+        end
+    end
+    for k in pairs(opt.force) do
+        if (not keys[k]) then
+            error(('--force: no sheet %q in lib/zonemaps.lua (a key is zone_map, such as 204_1)'):format(k));
+        end
+    end
 
     -- a file of the game's folder as the game reads it, and where it came from
     local function game_file(rel)
