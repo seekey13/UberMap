@@ -67,7 +67,7 @@ return {
         { type = 'home', label = 'Home Point #3', pos = '(L-6)', xy = { 0.7223, 0.3711 } },
     },
     ["Alzadaal Undersea Ruins"] = {
-        { type = 'unity', label = 'Unity Concord',            pos = '(G-9)' },
+        { type = 'unity', label = 'Unity Concord',            pos = '(G-9)', xy = { 0.4063, 0.5313 } },
         { type = 'runic', label = 'Nyzul Isle Staging Point', pos = '(J-8)', zone = 'Nyzul Isle' },
     },
     ["Arrapago Reef"] = {
@@ -129,7 +129,7 @@ return {
     },
     ["Bostaunieux Oubliette"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-6)', xy = { 0.5524, 0.3864 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(D-9)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(D-9)', xy = { 0.2672, 0.5781 } },
     },
     ["Buburimu Peninsula"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(E-7)', xy = { 0.3103, 0.4503 } },
@@ -142,7 +142,7 @@ return {
         -- the way down into Alzadaal Undersea Ruins.
         { type = 'home',  label = 'Home Point #1',             pos = '(E-9)', map = 1, xy = { 0.3090, 0.5691 } },
         { type = 'guide', label = 'Survival Guide',            pos = '(G-6)', map = 2, xy = { 0.4297, 0.3974 } },
-        { type = 'unity', label = 'Unity Concord',             pos = '(H-9)', map = 4 },
+        { type = 'unity', label = 'Unity Concord',             pos = '(H-9)', map = 4, xy = { 0.4922, 0.5314 } },
         { type = 'runic', label = 'Azouph Isle Staging Point', pos = '(K-9)', zone = 'Azouph Isle', map = 1, xy = { 0.6427, 0.5672 } },
         { type = 'runic', label = 'Dvucca Isle Staging Point', pos = '(I-9)', zone = 'Dvucca Isle', map = 2, xy = { 0.5435, 0.5384 } },
     },
@@ -188,7 +188,7 @@ return {
     ["Den of Rancor"] = {
         { type = 'home',  label = 'Home Point #1', pos = '(E-4)', xy = { 0.2813, 0.2469 } },
         { type = 'home',  label = 'Home Point #2', pos = '(I-8)', xy = { 0.5344, 0.4719 } },
-        { type = 'unity', label = 'Unity Concord', pos = '(G-12)' },
+        { type = 'unity', label = 'Unity Concord', pos = '(G-12)', xy = { 0.4434, 0.7496 } },
     },
     ["Dragon's Aery"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(F-9)' },
@@ -254,7 +254,7 @@ return {
     ["Ifrit's Cauldron"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(G-6)', xy = { 0.4328, 0.4047 } },
         { type = 'guide', label = 'Survival Guide', pos = '(K-9)', xy = { 0.6703, 0.5908 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(K-6)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(K-7)', xy = { 0.6875, 0.4078 } },
     },
     ["Inner Horutoto Ruins"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-7)', xy = { 0.5726, 0.4210 } },
@@ -327,7 +327,7 @@ return {
     },
     ["Lufaise Meadows"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(E-8)', xy = { 0.3148, 0.5223 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(K-8)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(K-8)', xy = { 0.6906, 0.5287 } },
     },
     ["Mamook"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(J-7)', xy = { 0.6540, 0.4556 } },
@@ -355,14 +355,14 @@ return {
     ["Misareaux Coast"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(G-5)', xy = { 0.4277, 0.3113 } },
         { type = 'guide', label = 'Survival Guide', pos = '(G-7)', xy = { 0.4293, 0.4288 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(F-7)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(F-7)', xy = { 0.3572, 0.4354 } },
     },
     ["Morimar Basalt Fields"] = {
         { type = 'home', label = 'Home Point #1', pos = '(E-5)', xy = { 0.3340, 0.3422 } },
     },
     ["Mount Zhayolm"] = {
         { type = 'home',  label = 'Home Point #1',         pos = '(D-8)', xy = { 0.2293, 0.4779 } },
-        { type = 'unity', label = 'Unity Concord',         pos = '(C-7)' },
+        { type = 'unity', label = 'Unity Concord',         pos = '(C-7)', xy = { 0.1980, 0.4102 } },
         { type = 'runic', label = 'Halvung Staging Point', pos = '(K-6)', zone = 'Halvung', xy = { 0.7116, 0.3302 } },
     },
     ["Nashmau"] = {
@@ -496,7 +496,7 @@ return {
     },
     ["Sea Serpent Grotto"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(M-3)', map = 1, xy = { 0.8187, 0.2110 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(L-5)', map = 4 },
+        { type = 'unity', label = 'Unity Concord',  pos = '(L-5)', map = 4, xy = { 0.7477, 0.3211 } },
     },
     ["Selbina"] = {
         { type = 'home', label = 'Home Point #1', pos = '(I-8)', xy = { 0.5564, 0.5084 } },
@@ -538,7 +538,7 @@ return {
     },
     ["Temple of Uggalepih"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(F-6)', map = 1, xy = { 0.3750, 0.3778 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(I-6)', map = 2 },
+        { type = 'unity', label = 'Unity Concord',  pos = '(I-5)', map = 2, xy = { 0.5625, 0.3406 } },
     },
     ["The Boyahda Tree"] = {
         { type = 'home',  label = 'Home Point #1', pos = '(J-12)', xy = { 0.6063, 0.7453 } },
@@ -593,7 +593,7 @@ return {
     },
     ["Wajaom Woodlands"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(C-8)', xy = { 0.1879, 0.5081 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(I-10)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(I-10)', xy = { 0.5547, 0.6105 } },
     },
     ["West Ronfaure"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-9)', xy = { 0.4330, 0.5695 } },
@@ -638,7 +638,7 @@ return {
     },
     ["Yhoator Jungle"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-8)', xy = { 0.5773, 0.5163 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(J-7)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(J-7)', xy = { 0.5992, 0.4440 } },
     },
     ["Yorcia Weald"] = {
         { type = 'home', label = 'Home Point #1', pos = '(E-9)', xy = { 0.3359, 0.5613 } },
@@ -648,7 +648,7 @@ return {
     },
     ["Yuhtunga Jungle"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-11)', xy = { 0.4377, 0.6886 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(F-11)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(F-11)', xy = { 0.3443, 0.6796 } },
     },
     ["Zeruhn Mines"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-7)', xy = { 0.5546, 0.4330 } },
