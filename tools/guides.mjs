@@ -26,6 +26,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { list, mcp, now, ret, sleep } from './mcp.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fwd = (p) => p.replace(/\\/g, '/');
@@ -60,57 +61,9 @@ const REFUSED_ZONE = 245; // Lower Jeuno: where the server sends a warp it doesn
 
 // --- The MCP ---------------------------------------------------------------------------------------------------------
 
-const url = `http://127.0.0.1:${opt.port}/mcp`;
-let session = null;
-let nextId = 1;
-
-async function post(body) {
-  const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Connection: 'close' };
-  if (session) headers['Mcp-Session-Id'] = session;
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
-  session = res.headers.get('mcp-session-id') || session;
-  const text = await res.text();
-  if (!res.ok) throw new Error(`the MCP answered HTTP ${res.status}: ${text.slice(0, 200)}`);
-  if (!text) return null;
-  if ((res.headers.get('content-type') || '').includes('text/event-stream')) {
-    let last = null;
-    for (const line of text.split('\n')) if (line.startsWith('data:')) last = JSON.parse(line.slice(5));
-    return last;
-  }
-  return JSON.parse(text);
-}
-
-async function tool(name, args) {
-  const out = await post({ jsonrpc: '2.0', id: nextId++, method: 'tools/call', params: { name, arguments: args } });
-  if (out?.error) throw new Error(`${name}: ${out.error.message}`);
-  const text = (out?.result?.content || []).map((c) => c.text || '').join('\n');
-  if (out?.result?.isError) throw new Error(`${name}: ${text}`);
-  return text;
-}
-
-async function connect() {
-  try {
-    await post({ jsonrpc: '2.0', id: nextId++, method: 'initialize', params: {
-      protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'ubermap-guides', version: '1.0' } } });
-  } catch (e) {
-    throw new Error(`no VanaCore MCP at ${url} (${e.cause?.code || e.message}): is the game up with the MCP on?`);
-  }
-  await post({ jsonrpc: '2.0', method: 'notifications/initialized' });
-  await tool('hello', { name: 'UberMap guide placement' });
-}
-
-// Lua in the MCP's own state, where tools/guides.lua is kept as UberMapGuides; what it prints between @@ marks comes
-// back as JSON. An empty Lua table comes back as {} rather than [].
-async function lua(code) {
-  const text = await tool('lua', { code: `local G = UberMapGuides ${code}` });
-  const m = text.match(/@@([\s\S]*)@@/);
-  if (!m) throw new Error(`the game answered:\n${text}`);
-  return JSON.parse(m[1]);
-}
-const ret = (expr) => `print('@@' .. vana.json.encode(${expr}, true) .. '@@') return true`;
-const list = (v) => (Array.isArray(v) ? v : Object.values(v || {}));
-const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
-const now = () => Date.now() / 1000;
+// Lua runs in the MCP's own state, where tools/guides.lua is kept as UberMapGuides.
+const { tool, lua, ...game } = mcp({ port: opt.port, name: 'ubermap-guides', prefix: 'local G = UberMapGuides' });
+const connect = () => game.connect('UberMap guide placement');
 
 // --- The run ---------------------------------------------------------------------------------------------------------
 
@@ -273,10 +226,12 @@ async function main() {
   if (refused.length) console.log(`refused by the server: ${refused.join(', ')}`);
   if (odd.length) console.log(`grid references the game disagrees with: ${odd.join(', ')}`);
   if (!opt.dry && written) console.log('/addon reload ubermap to see them');
-  process.exit(results.some((r) => r.fail) ? 1 : 0);
+  process.exitCode = results.some((r) => r.fail) ? 1 : 0;
 }
 
+// The exit code is set rather than exited with: process.exit() while fetch's sockets are still closing trips an
+// assertion in libuv on Windows (Node 24), and the code comes out 127.
 main().catch((e) => {
   console.error(e.message);
-  process.exit(2);
+  process.exitCode = 2;
 });
