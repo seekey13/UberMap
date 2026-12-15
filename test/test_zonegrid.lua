@@ -319,6 +319,10 @@ assert(sheet_of('Sea Serpent Grotto', 'Survival Guide') == '176_1');
 assert(sheet_of('Sea Serpent Grotto', 'Unity Concord') == '176_4');
 assert(sheet_of('Temple of Uggalepih', 'Survival Guide') == '159_1');
 assert(sheet_of('Temple of Uggalepih', 'Unity Concord') == '159_2');
+-- Garlaige's Unity warp was taken in game: it lands on the game's map 16,
+-- Remapster's 200_16, which the art titles Map #4.
+assert(sheet_of('Garlaige Citadel', 'Survival Guide') == '200_1');
+assert(sheet_of('Garlaige Citadel', 'Unity Concord') == '200_16');
 -- And the ones that share their zone's only sheet: Bostaunieux's Map #2 is
 -- Remapster's 167_16, the one its Survival Guide is already on.
 assert(sheet_of('Bostaunieux Oubliette', 'Unity Concord') == '167_16');

@@ -97,7 +97,12 @@ return {
         ["East Ronfaure [S]"] = { id = 81, sheets = { { map = 0 } } },
         ["East Sarutabaruta"] = { id = 116, sheets = { { map = 0 } } },
         ["Fort Ghelsba"] = { id = 141, sheets = { { map = 0 } } },
-        ["Garlaige Citadel"] = { id = 200, sheets = { { map = 1 } } },
+        -- The Survival Guide is on the first map. The Unity Concord lands on
+        -- the game's map 16, which the art titles Map #4.
+        ["Garlaige Citadel"] = { id = 200, sheets = {
+            { map = 1, name = 'Map 1' },
+            { map = 16, name = 'Map 4' },
+        } },
         ["Giddeus"] = { id = 145, sheets = { { map = 1 } } },
         ["Gusgen Mines"] = { id = 196, sheets = { { map = 1 } } },
         ["Gustav Tunnel"] = { id = 212, sheets = {

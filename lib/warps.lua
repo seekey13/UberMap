@@ -226,8 +226,8 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(I-5)', xy = { 0.5333, 0.3260 } },
     },
     ["Garlaige Citadel"] = {
-        { type = 'guide', label = 'Survival Guide', pos = '(G-7)', xy = { 0.4205, 0.4348 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(G-6)', xy = { 0.4249, 0.4036 } },
+        { type = 'guide', label = 'Survival Guide', pos = '(G-7)', map = 1, xy = { 0.4205, 0.4348 } },
+        { type = 'unity', label = 'Unity Concord',  pos = '(G-6)', map = 16, xy = { 0.4531, 0.4043 } },
     },
     ["Garlaige Citadel [S]"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-7)', xy = { 0.4205, 0.4317 } },
