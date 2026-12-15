@@ -68,11 +68,11 @@ return {
     },
     ["Alzadaal Undersea Ruins"] = {
         { type = 'unity', label = 'Unity Concord',            pos = '(G-9)', xy = { 0.4063, 0.5313 } },
-        { type = 'runic', label = 'Nyzul Isle Staging Point', pos = '(J-8)', zone = 'Nyzul Isle' },
+        { type = 'runic', label = 'Nyzul Isle Staging Point', pos = '(K-9)', zone = 'Nyzul Isle', xy = { 0.6584, 0.5314 } },
     },
     ["Arrapago Reef"] = {
         { type = 'guide', label = 'Survival Guide',             pos = '(H-11)', map = 1, xy = { 0.5281, 0.7031 } },
-        { type = 'runic', label = 'Ilrusi Atoll Staging Point', pos = '(G-5)', zone = 'Ilrusi Atoll', map = 10 },
+        { type = 'runic', label = 'Ilrusi Atoll Staging Point', pos = '(G-4)', zone = 'Ilrusi Atoll', map = 10, xy = { 0.4512, 0.2594 } },
     },
     ["Attohwa Chasm"] = {
         { type = 'home',  label = 'Home Point #1', pos = '(G-6)', xy = { 0.4375, 0.3977 } },
@@ -80,7 +80,7 @@ return {
     },
     ["Aydeewa Subterrane"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(H-10)', xy = { 0.5039, 0.6015 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(H-10)' },
+        { type = 'unity', label = 'Unity Concord',  pos = '(H-10)', xy = { 0.5074, 0.5996 } },
     },
     ["Bastok Markets"] = {
         { type = 'home', label = 'Home Point #1 (E)', pos = '(E-10)', xy = { 0.2906, 0.6484 } },
@@ -121,7 +121,7 @@ return {
     },
     ["Bhaflau Thickets"] = {
         { type = 'home',  label = 'Home Point #1',           pos = '(I-9)', xy = { 0.5398, 0.5363 } },
-        { type = 'runic', label = 'Mamool Ja Staging Point', pos = '(H-11)', zone = 'Mamool Ja', xy = { 0.5043, 0.6638 } },
+        { type = 'runic', label = 'Mamool Ja Staging Point', pos = '(H-11)', zone = 'Mamool Ja', xy = { 0.4960, 0.6633 } },
     },
     ["Bibiki Bay"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(H-7)', xy = { 0.5210, 0.4344 } },
@@ -143,8 +143,8 @@ return {
         { type = 'home',  label = 'Home Point #1',             pos = '(E-9)', map = 1, xy = { 0.3090, 0.5691 } },
         { type = 'guide', label = 'Survival Guide',            pos = '(G-6)', map = 2, xy = { 0.4297, 0.3974 } },
         { type = 'unity', label = 'Unity Concord',             pos = '(H-9)', map = 4, xy = { 0.4922, 0.5314 } },
-        { type = 'runic', label = 'Azouph Isle Staging Point', pos = '(K-9)', zone = 'Azouph Isle', map = 1, xy = { 0.6427, 0.5672 } },
-        { type = 'runic', label = 'Dvucca Isle Staging Point', pos = '(I-9)', zone = 'Dvucca Isle', map = 2, xy = { 0.5435, 0.5384 } },
+        { type = 'runic', label = 'Azouph Isle Staging Point', pos = '(K-9)', zone = 'Azouph Isle', map = 1, xy = { 0.6886, 0.5713 } },
+        { type = 'runic', label = 'Dvucca Isle Staging Point', pos = '(I-9)', zone = 'Dvucca Isle', map = 2, xy = { 0.5837, 0.5428 } },
     },
     ["Cape Teriggan"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(F-5)', xy = { 0.3816, 0.2945 } },
@@ -279,16 +279,16 @@ return {
     ["Konschtat Highlands"] = {
         { type = 'guide',   label = 'Survival Guide',      pos = '(G-3)', xy = { 0.4129, 0.1922 } },
         { type = 'unity',   label = 'Unity Concord',       pos = '(G-7)', xy = { 0.4562, 0.4097 } },
-        { type = 'abyssea', label = 'Abyssea - Konschtat', pos = '(I-12)', xy = { 0.5399, 0.7418 } },
+        { type = 'abyssea', label = 'Abyssea - Konschtat', pos = '(I-12)', xy = { 0.5372, 0.7422 } },
         -- Inside Abyssea - Konschtat, zone 15 -- not Konschtat Highlands, 108.
-        { type = 'conflux', label = 'Conflux #1', pos = '(I-13)', zid = 15, xy = { 0.5443, 0.8341 } },
-        { type = 'conflux', label = 'Conflux #2', pos = '(G-10)', zid = 15, xy = { 0.4375, 0.6182 } },
-        { type = 'conflux', label = 'Conflux #3', pos = '(D-7)',  zid = 15, xy = { 0.2490, 0.4602 } },
-        { type = 'conflux', label = 'Conflux #4', pos = '(H-8)',  zid = 15, xy = { 0.5087, 0.4936 } },
-        { type = 'conflux', label = 'Conflux #5', pos = '(G-7)',  zid = 15, xy = { 0.4531, 0.4001 } },
-        { type = 'conflux', label = 'Conflux #6', pos = '(F-5)',  zid = 15, xy = { 0.3774, 0.2903 } },
-        { type = 'conflux', label = 'Conflux #7', pos = '(K-8)',  zid = 15, xy = { 0.6868, 0.4617 } },
-        { type = 'conflux', label = 'Conflux #8', pos = '(J-4)',  zid = 15, xy = { 0.5955, 0.2606 } },
+        { type = 'conflux', label = 'Conflux #1', pos = '(I-13)', zid = 15, xy = { 0.5492, 0.8414 } },
+        { type = 'conflux', label = 'Conflux #2', pos = '(G-10)', zid = 15, xy = { 0.4359, 0.6234 } },
+        { type = 'conflux', label = 'Conflux #3', pos = '(D-7)',  zid = 15, xy = { 0.2484, 0.4672 } },
+        { type = 'conflux', label = 'Conflux #4', pos = '(H-8)',  zid = 15, xy = { 0.5078, 0.4980 } },
+        { type = 'conflux', label = 'Conflux #5', pos = '(G-7)',  zid = 15, xy = { 0.4512, 0.4055 } },
+        { type = 'conflux', label = 'Conflux #6', pos = '(F-5)',  zid = 15, xy = { 0.3766, 0.2953 } },
+        { type = 'conflux', label = 'Conflux #7', pos = '(K-7)',  zid = 15, xy = { 0.6859, 0.4672 } },
+        { type = 'conflux', label = 'Conflux #8', pos = '(J-4)',  zid = 15, xy = { 0.5953, 0.2672 } },
     },
     ["Korroloka Tunnel"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(C-9)', xy = { 0.2128, 0.5659 } },
@@ -300,16 +300,16 @@ return {
     ["La Theine Plateau"] = {
         { type = 'guide',   label = 'Survival Guide',      pos = '(M-8)', xy = { 0.8025, 0.4916 } },
         { type = 'unity',   label = 'Unity Concord',       pos = '(H-8)', xy = { 0.5009, 0.4842 } },
-        { type = 'abyssea', label = 'Abyssea - La Theine', pos = '(E-4)', xy = { 0.2841, 0.2235 } },
+        { type = 'abyssea', label = 'Abyssea - La Theine', pos = '(E-4)', xy = { 0.2821, 0.2352 } },
         -- Inside Abyssea - La Theine, zone 132 -- not La Theine Plateau, 102.
-        { type = 'conflux', label = 'Conflux #1', pos = '(E-3)',  zid = 132 },
-        { type = 'conflux', label = 'Conflux #2', pos = '(D-7)',  zid = 132 },
-        { type = 'conflux', label = 'Conflux #3', pos = '(G-8)',  zid = 132 },
-        { type = 'conflux', label = 'Conflux #4', pos = '(H-7)',  zid = 132 },
-        { type = 'conflux', label = 'Conflux #5', pos = '(I-10)', zid = 132 },
-        { type = 'conflux', label = 'Conflux #6', pos = '(L-11)', zid = 132 },
-        { type = 'conflux', label = 'Conflux #7', pos = '(K-6)',  zid = 132 },
-        { type = 'conflux', label = 'Conflux #8', pos = '(I-9)',  zid = 132 },
+        { type = 'conflux', label = 'Conflux #1', pos = '(E-3)',  zid = 132, xy = { 0.3125, 0.1859 } },
+        { type = 'conflux', label = 'Conflux #2', pos = '(D-8)',  zid = 132, xy = { 0.2680, 0.4726 } },
+        { type = 'conflux', label = 'Conflux #3', pos = '(G-8)',  zid = 132, xy = { 0.4520, 0.4996 } },
+        { type = 'conflux', label = 'Conflux #4', pos = '(H-7)',  zid = 132, xy = { 0.4787, 0.4159 } },
+        { type = 'conflux', label = 'Conflux #5', pos = '(I-10)', zid = 132, xy = { 0.5788, 0.6399 } },
+        { type = 'conflux', label = 'Conflux #6', pos = '(L-11)', zid = 132, xy = { 0.7326, 0.6825 } },
+        { type = 'conflux', label = 'Conflux #7', pos = '(K-6)',  zid = 132, xy = { 0.6931, 0.3543 } },
+        { type = 'conflux', label = 'Conflux #8', pos = '(I-9)',  zid = 132, xy = { 0.5840, 0.5621 } },
     },
     ["Labyrinth of Onzozo"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(G-11)', xy = { 0.4513, 0.6880 } },
@@ -363,7 +363,7 @@ return {
     ["Mount Zhayolm"] = {
         { type = 'home',  label = 'Home Point #1',         pos = '(D-8)', xy = { 0.2293, 0.4779 } },
         { type = 'unity', label = 'Unity Concord',         pos = '(C-7)', xy = { 0.1980, 0.4102 } },
-        { type = 'runic', label = 'Halvung Staging Point', pos = '(K-6)', zone = 'Halvung', xy = { 0.7116, 0.3302 } },
+        { type = 'runic', label = 'Halvung Staging Point', pos = '(K-6)', zone = 'Halvung', xy = { 0.7066, 0.3627 } },
     },
     ["Nashmau"] = {
         { type = 'home',  label = 'Home Point #1',  pos = '(G-8)', xy = { 0.4377, 0.5085 } },
@@ -517,16 +517,16 @@ return {
     ["Tahrongi Canyon"] = {
         { type = 'guide',   label = 'Survival Guide',     pos = '(G-4)', xy = { 0.4375, 0.2316 } },
         { type = 'unity',   label = 'Unity Concord',      pos = '(J-8)', xy = { 0.6406, 0.5020 } },
-        { type = 'abyssea', label = 'Abyssea - Tahrongi', pos = '(H-12)', xy = { 0.4923, 0.7432 } },
+        { type = 'abyssea', label = 'Abyssea - Tahrongi', pos = '(H-12)', xy = { 0.4891, 0.7520 } },
         -- Inside Abyssea - Tahrongi, zone 45 -- not Tahrongi Canyon, 117.
-        { type = 'conflux', label = 'Conflux #1', pos = '(H-12)', zid = 45, xy = { 0.5068, 0.7261 } },
-        { type = 'conflux', label = 'Conflux #2', pos = '(H-9)',  zid = 45, xy = { 0.5119, 0.5461 } },
-        { type = 'conflux', label = 'Conflux #3', pos = '(F-9)',  zid = 45, xy = { 0.3874, 0.5469 } },
-        { type = 'conflux', label = 'Conflux #4', pos = '(G-7)',  zid = 45, xy = { 0.4078, 0.4130 } },
-        { type = 'conflux', label = 'Conflux #5', pos = '(H-4)',  zid = 45, xy = { 0.4787, 0.2654 } },
-        { type = 'conflux', label = 'Conflux #6', pos = '(H-6)',  zid = 45, xy = { 0.4753, 0.3490 } },
-        { type = 'conflux', label = 'Conflux #7', pos = '(I-7)',  zid = 45, xy = { 0.5486, 0.4198 } },
-        { type = 'conflux', label = 'Conflux #8', pos = '(J-5)',  zid = 45, xy = { 0.6280, 0.3097 } },
+        { type = 'conflux', label = 'Conflux #1', pos = '(H-12)', zid = 45, xy = { 0.5031, 0.7331 } },
+        { type = 'conflux', label = 'Conflux #2', pos = '(H-9)',  zid = 45, xy = { 0.5094, 0.5514 } },
+        { type = 'conflux', label = 'Conflux #3', pos = '(F-9)',  zid = 45, xy = { 0.3864, 0.5514 } },
+        { type = 'conflux', label = 'Conflux #4', pos = '(G-7)',  zid = 45, xy = { 0.4063, 0.4195 } },
+        { type = 'conflux', label = 'Conflux #5', pos = '(H-4)',  zid = 45, xy = { 0.4781, 0.2705 } },
+        { type = 'conflux', label = 'Conflux #6', pos = '(H-6)',  zid = 45, xy = { 0.4748, 0.3547 } },
+        { type = 'conflux', label = 'Conflux #7', pos = '(I-7)',  zid = 45, xy = { 0.5469, 0.4238 } },
+        { type = 'conflux', label = 'Conflux #8', pos = '(J-5)',  zid = 45, xy = { 0.6267, 0.3151 } },
     },
     ["Tavnazian Safehold"] = {
         -- Three maps: #3 is on the first, #1 and the Survival Guide on the
