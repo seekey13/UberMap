@@ -41,16 +41,29 @@ M.TYPES = { 'home', 'guide', 'unity', 'abyssea', 'conflux', 'runic' };
 M.SIZE = 512;
 
 --[[
-* Spots the data gets wrong, by type and the row's alias, and what to use
-* instead.  Kept here, with the reason, so a run doesn't undo them.
+* Spots the data gets wrong, by type and the data's name for the spot (a Home
+* Point's homepoint.xml alias, 'Lower Jeuno2'; else the row's zone): 'from' is
+* the wrong spot, 'to' the right one.  Kept here, with the reason, so a run
+* doesn't undo them.  A fix is made only while the data still gives 'from'.
+* Data that gives 'to' needs none; data that gives anything else leaves the
+* row as it is, so the fix gets looked at again.
 --]]
 M.FIXES = {
     -- The server lands this warp at Z +87.5, on roots the game has no map of.
     -- -87.5 is beside the Survival Guide, in (H-10), the square the row
     -- always named: a sign slip.  Uberwarp refuses this warp, so it hasn't
     -- been taken in game.
-    ['unity|Aydeewa Subterrane'] = { y = -87.5 },
+    ['unity|Aydeewa Subterrane'] = { from = { x = 9.5, y = 87.5 }, to = { x = 9.5, y = -87.5 } },
+    -- Older copies of homepoint.xml (Uberwarp's of October 2025, the one
+    -- beside this checkout) put Home Point #2 where no crystal stands.  The
+    -- game has it at (18, 54), in (I-5), as newer copies do.
+    ['home|Lower Jeuno2'] = { from = { x = -3.3237, y = -12.058 }, to = { x = 18, y = 54 } },
 };
+
+-- Whether a spot is at a FIXES entry's 'from' or 'to'.
+function M.at(s, p)
+    return math.abs(s.x - p.x) < 0.001 and math.abs(s.y - p.y) < 0.001;
+end
 
 --[[
 * ---------------------------------------------------------------------------
@@ -175,6 +188,8 @@ end
 --]]
 function M.parse_xml(text)
     local out = { };
+    -- An entry commented out is not one Uberwarp reads.
+    text = text:gsub('<!%-%-.-%-%->', '');
     for line in text:gmatch('[^\r\n]+') do
         local alias = line:match('<entry[^>]-alias="([^"]*)"');
         if (alias ~= nil) then
@@ -295,17 +310,23 @@ function M.spot(row, key, d)
         if (e.x == 0 and e.y == 0 and e.h == 0) then
             return nil, ('homepoint.xml has %q at 0, 0, 0: no place for it'):format(e.alias);
         end
-        return { zid = e.zone, x = e.x, y = e.y };
+        return { zid = e.zone, x = e.x, y = e.y, name = e.alias };
     elseif (t == 'guide') then
         local e = by_alias(d.xml.guide)[M.norm(alias)];
         if (e == nil or e.x == nil) then
             return nil, ('survivalguide.xml has no %q'):format(alias);
+        end
+        if (e.x == 0 and e.y == 0 and e.h == 0) then
+            return nil, ('survivalguide.xml has %q at 0, 0, 0: no place for it'):format(e.alias);
         end
         return { zid = e.zone, x = e.x, y = e.y };
     elseif (t == 'unity') then
         local e = by_alias(d.xml.unity)[M.norm(alias)];
         if (e == nil) then
             return nil, ('unitywarp.xml has no %q'):format(alias);
+        end
+        if (e.param == nil) then
+            return nil, ('unitywarp.xml gives %q no menu option'):format(e.alias);
         end
         local s = (d.unity or { })[e.param];
         if (s == nil) then
@@ -473,9 +494,14 @@ function M.place(warps, types, d)
                 local r = { type = row.type, key = key, label = row.label, row = row, write = false };
                 table.insert(out, r);
                 local s, why = M.spot(row, key, d);
-                local fix = M.FIXES[row.type .. '|' .. (row.zone or key)];
-                if (s ~= nil and fix ~= nil) then
-                    s.x, s.y, r.fixed = fix.x or s.x, fix.y or s.y, true;
+                local fix = s and M.FIXES[row.type .. '|' .. (s.name or row.zone or key)];
+                if (fix ~= nil) then
+                    if (M.at(s, fix.from)) then
+                        s.x, s.y, r.fixed = fix.to.x, fix.to.y, true;
+                    elseif (not M.at(s, fix.to)) then
+                        s, why = nil, ('the data has it at %.4f, %.4f, which M.FIXES doesn\'t expect: '
+                                       .. 'check the fix'):format(s.x, s.y);
+                    end
                 end
                 local zone = s and d.maps.zones[s.zid];
                 if (s == nil) then
@@ -565,7 +591,14 @@ local function main(argv)
         end
         i = i + 1;
     end
+    local known = { };
+    for _, t in ipairs(M.TYPES) do
+        known[t] = true;
+    end
     for t in (opt.only or table.concat(M.TYPES, ',')):gmatch('[^,%s]+') do
+        if (not known[t]) then
+            error(('--only: no type %q (the types are %s)'):format(t, table.concat(M.TYPES, ',')));
+        end
         opt.types[t] = true;
     end
 
@@ -614,22 +647,24 @@ local function main(argv)
         count[r.type] = count[r.type] or { rows = 0, placed = 0 };
         count[r.type].rows = count[r.type].rows + 1;
         if (r.write) then
-            count[r.type].placed = count[r.type].placed + 1;
+            local ok = true;
             if (M.changes(r)) then
-                changed = changed + 1;
-                local was = r.row.pos or '-';
-                print(('%-8s %-24s %-27s %-7s%s %.4f, %.4f%s  %s%s'):format(r.type, r.key, r.label,
-                      was, was ~= r.grid and ('-> ' .. r.grid) or '', r.u, r.v,
-                      r.map and (' map ' .. r.map) or '', r.moved and ('moved ' .. r.moved) or 'new',
-                      r.fixed and '  (fixed spot, see M.FIXES)' or ''));
                 local out, why = d.zg.patch_row(src, r.key, { type = r.type, label = r.label },
                                                 r.map, { r.u, r.v }, r.grid);
                 if (out == nil) then
-                    r.note = why;
+                    ok, r.note = false, why;
                     table.insert(left, r);
                 else
-                    src = out;
+                    src, changed = out, changed + 1;
+                    local was = r.row.pos or '-';
+                    print(('%-8s %-24s %-27s %-7s%s %.4f, %.4f%s  %s%s'):format(r.type, r.key, r.label,
+                          was, was ~= r.grid and ('-> ' .. r.grid) or '', r.u, r.v,
+                          r.map and (' map ' .. r.map) or '', r.moved and ('moved ' .. r.moved) or 'new',
+                          r.fixed and '  (fixed spot, see M.FIXES)' or ''));
                 end
+            end
+            if (ok) then
+                count[r.type].placed = count[r.type].placed + 1;
             end
         else
             table.insert(left, r);

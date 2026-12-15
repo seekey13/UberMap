@@ -217,7 +217,7 @@ end
 * cannot be told.  The game says which zone the player is in but not which of
 * its maps, so this only answers where exactly one sheet is of that zone: stood
 * inside Abyssea - Konschtat, Konschtat Highlands opens on the Abyssea sheet,
-* while Caedarva Mire's two maps leave it to the last one looked at.
+* while Caedarva Mire's three maps leave it to the last one looked at.
 --]]
 function G.here_key(sheets, zid)
     local key = nil;

@@ -59,8 +59,9 @@ return {
         -- into several maps lists only the ones its warps are on, picked by the
         -- Home Point crystal, Survival Guide or portal drawn at each row's grid
         -- reference.  The art draws no Unity Concord, so those are on the map
-        -- bg-wiki's Unity Warp column names, matched to the map title the art
-        -- carries.  Pso'Xja's Home Point has no grid reference and the
+        -- the warp lands on: the one that puts the server's landing spot in
+        -- the row's grid square (tools/place.lua).  Pso'Xja's Home Point has
+        -- no grid reference and the
         -- Delkfutt Tower point spans two zones, so both keep their warp list.
         -- Adoulin's areas, Ra'Kaznar and the two Delkfutt towers have no point
         -- of their own on the world map, so they have no entry.

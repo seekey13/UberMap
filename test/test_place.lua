@@ -51,13 +51,17 @@ assert(near(M.float(1144979457), 764.0000610351562));
 local xml = M.parse_xml([[
 <uberwarp>
     <!-- a comment with an alias="nothing" in it -->
+    <!-- <entry alias="Commented Out" param="99" /> -->
+    <!--
+    <entry alias="Commented Over Lines" param="98" />
+    -->
     <entry alias="Lufaise Meadows" bitflag="257" param="12" />
     <entry alias="Lufaise Meadows" bitflag="257" param="38" />
     <entry alias="Bastok Mines" bitflag="190" param="1" zone="234" posx="20.000000" posy="-1.5" posz="0.5" />
     <entry alias="1" bitflag="192" param="1" zone="132" posx="-480.0" posy="772.0" posz="0.4" landx="3287285761" landy="1144979457" landz="3201092813" landh="16129" />
 </uberwarp>
 ]]);
-assert(#xml == 4, 'only entries');
+assert(#xml == 4, 'only entries, and none commented out');
 assert(xml[1].param == 12 and xml[1].x == nil and xml[1].zone == nil);
 assert(xml[3].zone == 234 and xml[3].x == 20 and xml[3].y == -1.5 and xml[3].h == 0.5 and xml[3].lx == nil);
 assert(near(xml[4].ly, 764.0000610351562) and xml[4].lx < -479 and xml[4].lx > -481);
@@ -104,9 +108,10 @@ local d = {
             <entry alias="Bastok Mines" param="1" zone="234" posx="1" posy="2" posz="0" />
             <entry alias="Bastok Mines2" param="2" zone="234" posx="3" posy="4" posz="0" />
             <entry alias="Al Zahbi" param="67" zone="48" posx="0" posy="0" posz="0" />]]),
-        guide = M.parse_xml('<entry alias="Bastok Mines" param="1" zone="234" posx="5" posy="6" posz="0" />'),
+        guide = M.parse_xml('<entry alias="Bastok Mines" param="1" zone="234" posx="5" posy="6" posz="0" />'
+                            .. '\n<entry alias="Al Zahbi" param="9" zone="48" posx="0" posy="0" posz="0" />'),
         unity = M.parse_xml('<entry alias="East Ronfaure" param="0" />\n<entry alias="Aydeewa Subterrane" param="55" />'
-                            .. '\n<entry alias="Wrong Zone" param="0" />'),
+                            .. '\n<entry alias="Wrong Zone" param="0" />\n<entry alias="No Option" />'),
         conflux = xml,
     },
     zones = { EASTRONFAURE = 101, AYDEEWASUBTERRANE = 68, LATHEINEPLATEAU = 102, KONSCHTATHIGHLANDS = 108 },
@@ -123,14 +128,17 @@ local s = spot('home', 'Home Point #1', 'Bastok Mines');
 assert(s.zid == 234 and s.x == 1 and s.y == 2, '#1 is the alias alone');
 s = spot('home', 'Home Point #2 (M)', 'Bastok Mines');
 assert(s.x == 3 and s.y == 4, '#2 is the alias with 2 on the end');
+assert(s.name == 'Bastok Mines2', 'named as homepoint.xml names it, for M.FIXES');
 assert(spot('home', 'Home Point #3', 'Bastok Mines') == nil);
 assert(spot('home', 'Home Point #1', 'Al Zahbi') == nil, 'no place for it');
 assert(spot('home', 'Home Point', 'Bastok Mines') == nil, 'no number');
 s = spot('guide', 'Survival Guide', 'Other key', { zone = 'Bastok Mines' });
 assert(s.zid == 234 and s.x == 5, 'the row\'s own zone is the alias');
+assert(spot('guide', 'Survival Guide', 'Al Zahbi') == nil, 'a guide with no place');
 s = spot('unity', 'Unity Concord', 'East Ronfaure');
 assert(s.zid == 101 and s.x == 176 and s.y == -240);
 assert(spot('unity', 'Unity Concord', 'Wrong Zone') == nil, 'a warp landing in another zone');
+assert(select(2, spot('unity', 'Unity Concord', 'No Option')):find('no menu option'), 'an entry with no param');
 assert(spot('unity', 'Unity Concord', 'Nowhere') == nil);
 s = spot('abyssea', 'Abyssea - La Theine', 'La Theine Plateau');
 assert(s.zid == 102 and s.x == -557.9);
@@ -223,12 +231,29 @@ assert(not M.changes(by.home), 'already where the data puts it');
 assert(by.guide.write and by.guide.key == 'Half A' and M.changes(by.guide), 'a row with no xy changes');
 assert(by.unity.fixed and by.unity.grid == '(H-10)', 'M.FIXES: Aydeewa\'s Unity spot at -87.5');
 assert(by.unity.u == 0.5074 and by.unity.v == 0.5996 and by.unity.map == nil, 'on the one sheet, no map written');
+-- A fix is made only while the data gives its 'from': data already at 'to'
+-- needs none, and data anywhere else leaves the row for the fix to be checked.
+unity[55].y = -87.5;
+placed = M.place(warps, { unity = true }, d);
+assert(placed[1].write and not placed[1].fixed and placed[1].u == 0.5074, 'the data already right');
+unity[55].y = 50;
+placed = M.place(warps, { unity = true }, d);
+assert(not placed[1].write and placed[1].note:find('M.FIXES'), 'the data moved: the fix is looked at again');
+unity[55].y = 87.5;
+-- A Home Point's fix goes by homepoint.xml's alias, 'Zone2' for #2.
+local fixes = M.FIXES;
+M.FIXES = { ['home|Bastok Mines2'] = { from = { x = 3, y = 4 }, to = { x = 1, y = 2 } } };
+placed = M.place(warps, { home = true }, d);
+assert(placed[1].fixed and placed[1].write and placed[1].u ~= 0.5012, 'fixed by the xml\'s alias');
+M.FIXES = fixes;
 placed = M.place(warps, { runic = true }, d);
 assert(#placed == 0, 'only the types asked for');
 
 -- With the real files beside this checkout: the map table out of the game's
 -- DLL, and every row placed from the real data but Pso'Xja's crystal, which
--- isn't on any of the zone's maps the files can tell apart.
+-- isn't on any of the zone's maps the files can tell apart.  Each placed row
+-- must be where lib/warps.lua already has it: tools/place.lua would change
+-- nothing.
 local function read(path)
     local fh = io.open(path, 'rb');
     if (fh == nil) then
@@ -267,14 +292,20 @@ if (dll ~= nil) then
             maws      = M.parse_npcs(read(srv .. '/sql/npc_list.sql'), 'Cavernous_Maw'),
             maps = real, zonemaps = ZM, zg = G,
         });
-        local left = { };
+        local left, off = { }, { };
         for _, r in ipairs(rows) do
             if (not r.write) then
                 table.insert(left, r.key .. ' ' .. r.label .. ': ' .. tostring(r.note));
+            elseif (M.changes(r)) then
+                table.insert(off, ('%s %s: the data puts it at %.4f, %.4f %s%s'):format(r.key, r.label, r.u, r.v,
+                             r.grid, r.map and (' map ' .. r.map) or ''));
             end
         end
         assert(#left == 1 and left[1]:find('^Pso\'Xja Home Point #1'), table.concat(left, '\n'));
-        checked = checked .. (', the Uberwarp xmls and the server: %d rows placed'):format(#rows - 1);
+        assert(#off == 0, 'lib/warps.lua is not where the data puts these (run tools/place.lua):\n'
+                          .. table.concat(off, '\n'));
+        checked = checked .. (', the Uberwarp xmls and the server: %d rows placed, all where lib/warps.lua has them')
+                             :format(#rows - 1);
     end
 end
 

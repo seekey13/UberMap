@@ -189,15 +189,20 @@ end
 check('four Unity key items', keyed, 4);
 
 --[[
-* Every warp row's alias against the Uberwarp data actually installed, which is
-* two directories up from the addon.  This is the check that catches a zone
+* Every warp row's alias against the Uberwarp data actually installed: the
+* copy VanaCore runs, else the one beside this checkout, which is where
+* tools/place.lua looks too.  This is the check that catches a zone
 * whose name in lib/warps.lua is not one Uberwarp knows it by - the row draws,
 * and its unlock test quietly stops answering.  Hashed and unhashed spellings
 * both count, since Uberwarp itself takes either.  Skipped when the files are
 * not there, so the suite still runs on a checkout on its own.
 --]]
-local UW_DIR = '../../resources/ashitahelper/uberwarp/';
+local UW_DIR = 'G:/VanaCore/resources/ashitahelper/uberwarp/';
 local probe  = io.open(UW_DIR .. 'homepoint.xml', 'r');
+if (probe == nil) then
+    UW_DIR = '../../../resources/ashitahelper/uberwarp/';
+    probe  = io.open(UW_DIR .. 'homepoint.xml', 'r');
+end
 if (probe == nil) then
     print('skip: no Uberwarp data at ' .. UW_DIR);
 else

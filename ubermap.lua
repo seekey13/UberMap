@@ -2000,7 +2000,8 @@ end
 * list draws it with that zone's name and that kind's icon.
 *
 * Hung off one table, fw, along with the widget's helpers below, rather than
-* standing as locals of their own: the main chunk is at Lua's cap of 200.
+* standing as locals of their own: the main chunk is close to LuaJIT's cap of
+* 200 locals.
 --]]
 local fw = {
     CANCEL     = { cancel = true },
