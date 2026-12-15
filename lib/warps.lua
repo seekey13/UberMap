@@ -186,9 +186,9 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(J-7)', xy = { 0.6430, 0.4141 } },
     },
     ["Den of Rancor"] = {
-        { type = 'home',  label = 'Home Point #1', pos = '(E-4)', xy = { 0.2813, 0.2469 } },
-        { type = 'home',  label = 'Home Point #2', pos = '(I-8)', xy = { 0.5359, 0.4703 } },
-        { type = 'unity', label = 'Unity Concord', pos = '(G-12)', xy = { 0.4434, 0.7496 } },
+        { type = 'home',  label = 'Home Point #1', pos = '(E-4)', map = 2, xy = { 0.2813, 0.2469 } },
+        { type = 'home',  label = 'Home Point #2', pos = '(I-8)', map = 6, xy = { 0.5359, 0.4703 } },
+        { type = 'unity', label = 'Unity Concord', pos = '(G-12)', map = 2, xy = { 0.4434, 0.7496 } },
     },
     ["Dragon's Aery"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(F-9)', xy = { 0.3734, 0.5828 } },
@@ -212,9 +212,9 @@ return {
         { type = 'unity', label = 'Unity Concord',  pos = '(J-8)', xy = { 0.6464, 0.5101 } },
     },
     ["Fei'Yin"] = {
-        { type = 'home',  label = 'Home Point #1', pos = '(K-8)', xy = { 0.6898, 0.4828 } },
-        { type = 'home',  label = 'Home Point #2', pos = '(I-5)', xy = { 0.5800, 0.3200 } },
-        { type = 'unity', label = 'Unity Concord', pos = '(F-11)', xy = { 0.3617, 0.6648 } },
+        { type = 'home',  label = 'Home Point #1', pos = '(K-8)', map = 1, xy = { 0.6898, 0.4828 } },
+        { type = 'home',  label = 'Home Point #2', pos = '(I-5)', map = 15, xy = { 0.5800, 0.3200 } },
+        { type = 'unity', label = 'Unity Concord', pos = '(F-11)', map = 1, xy = { 0.3617, 0.6648 } },
     },
     ["Foret de Hennetiel"] = {
         { type = 'home', label = 'Home Point #1', pos = '(F-10)', xy = { 0.3758, 0.6160 } },
@@ -252,9 +252,9 @@ return {
         { type = 'guide', label = 'Survival Guide', pos = '(N-6)', xy = { 0.8781, 0.3430 } },
     },
     ["Ifrit's Cauldron"] = {
-        { type = 'home',  label = 'Home Point #1',  pos = '(G-6)', xy = { 0.4328, 0.4047 } },
-        { type = 'guide', label = 'Survival Guide', pos = '(K-9)', xy = { 0.6703, 0.5891 } },
-        { type = 'unity', label = 'Unity Concord',  pos = '(K-7)', xy = { 0.6875, 0.4078 } },
+        { type = 'home',  label = 'Home Point #1',  pos = '(G-6)', map = 18, xy = { 0.4328, 0.4047 } },
+        { type = 'guide', label = 'Survival Guide', pos = '(K-9)', map = 4, xy = { 0.6703, 0.5891 } },
+        { type = 'unity', label = 'Unity Concord',  pos = '(K-7)', map = 3, xy = { 0.6875, 0.4078 } },
     },
     ["Inner Horutoto Ruins"] = {
         { type = 'guide', label = 'Survival Guide', pos = '(I-7)', xy = { 0.5727, 0.4201 } },
@@ -438,9 +438,9 @@ return {
         { type = 'unity', label = 'Unity Concord',  pos = '(I-8)', xy = { 0.5732, 0.5079 } },
     },
     ["Quicksand Caves"] = {
-        { type = 'home',  label = 'Home Point #1', pos = '(D-5)', xy = { 0.2437, 0.2953 } },
-        { type = 'home',  label = 'Home Point #2', pos = '(C-8)', xy = { 0.1766, 0.4984 } },
-        { type = 'unity', label = 'Unity Concord', pos = '(J-5)', xy = { 0.6250, 0.3000 } },
+        { type = 'home',  label = 'Home Point #1', pos = '(D-5)', map = 4, xy = { 0.2437, 0.2953 } },
+        { type = 'home',  label = 'Home Point #2', pos = '(C-8)', map = 1, xy = { 0.1766, 0.4984 } },
+        { type = 'unity', label = 'Unity Concord', pos = '(J-5)', map = 1, xy = { 0.6250, 0.3000 } },
     },
     ["Ra'Kaznar Inner Court"] = {
         { type = 'home', label = 'Home Point #1', pos = '(I-8)', xy = { 0.5738, 0.5215 } },

@@ -1,7 +1,8 @@
 # Zone Map Zoom — Plan
 
-> Steps 1–10 are done. 93 zone points open their own map: every point with
-> warps that Remapster draws a map for. The art ships in `assets/zones/`,
+> Steps 1–10 are done. 135 zone points open their own map: the 93 Remapster
+> draws a map for, and 42 more on the game's own maps (see
+> [Still open](#still-open)). The art ships in `assets/zones/`, Remapster's
 > reduced to 256 colours. Steps 4–8 have been checked by unit tests, a stubbed
 > smoke run, and the markers checked against the icons drawn in the art. The
 > editor has also been used in game to place the pilot markers. See
@@ -340,11 +341,24 @@ Steps 4–8 follow the design above, with these decisions and departures.
 
 ## Still open
 
-- **Points with no zone map.** 150 points hold warps and 93 open a zone map.
-  - **No Remapster map (43):** most of the rest, including Kazham, Rabao,
-    Fei'Yin, Cape Teriggan, the Altepa deserts and most `[S]` zones. Your own
-    art for any of them only needs a file in `assets/zones/` and an entry in
-    `lib/zonemaps.lua`.
+- **Points with no zone map.** 137 points hold warps and 135 open a zone map.
+  - **No Remapster map (42):** done 2026-12-15 with the game's own maps.
+    Kazham, Rabao, Fei'Yin, Cape Teriggan, the Altepa deserts, most `[S]` zones
+    and the rest now have entries in `lib/zonemaps.lua`, 47 sheets in all.
+    `tools/gamemaps.lua` draws their art out of the game's files, as 512 px
+    lossless PNGs (11.5 MB). Six are 256-colour pictures in the game already;
+    the other 41 were reduced to 256 colours like the Remapster art, so the 47
+    ship at 4.6 MB. Better art for any of them only needs its file replaced,
+    since the grid is the in-game map's.
+    Each sheet was picked as `place.lua` picks a row's map. Every pick was
+    then checked against the art:
+    - Carpenters' Landing's map 0 is an untitled copy of map 1, the one the
+      game lists, so the sheet is map 1.
+    - Fei'Yin's three maps share one grid, so Home Point #2's square fits all
+      three. It names map 15 by hand, the one that draws its passage.
+    - Quicksand Caves' two Home Points and Den of Rancor's Home Point #1 stand
+      where no map draws anything. Theirs is the only map that puts them in
+      their square, so they stay on it.
   - **Pso'Xja:** its Home Point row has no grid reference.
   - **Delkfutt Tower:** the point holds Upper Delkfutt's Home Point and Lower
     Delkfutt's Survival Guide, two zones. A row's zone comes from its `zid`,

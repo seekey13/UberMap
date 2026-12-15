@@ -338,6 +338,20 @@ assert(sheet_of('Bostaunieux Oubliette', 'Unity Concord') == '167_16');
 assert(sheet_of('Alzadaal Undersea Ruins', 'Unity Concord') == '72_5');
 assert(sheet_of('Aydeewa Subterrane', 'Unity Concord') == '68_2');
 assert(sheet_of('The Boyahda Tree', 'Unity Concord') == '153_2');
+-- The game's own maps, for the points Remapster has none of.  Fei'Yin's three
+-- maps share one grid, so the data puts Home Point #2 in (I-5) on all of
+-- them; map 15 is the one that draws the passage it stands in.
+assert(sheet_of("Fei'Yin", 'Home Point #1') == '204_1');
+assert(sheet_of("Fei'Yin", 'Home Point #2') == '204_15');
+-- Carpenters' Landing's map 0 is an untitled copy of map 1, the one the game lists.
+assert(sheet_of("Carpenters' Landing", 'Survival Guide') == '2_1');
+assert(sheet_of("Ifrit's Cauldron", 'Home Point #1') == '205_18');
+assert(sheet_of("Ifrit's Cauldron", 'Survival Guide') == '205_4');
+assert(sheet_of("Ifrit's Cauldron", 'Unity Concord') == '205_3');
+assert(sheet_of('Quicksand Caves', 'Home Point #1') == '208_4');
+assert(sheet_of('Quicksand Caves', 'Home Point #2') == '208_1');
+assert(sheet_of('Den of Rancor', 'Home Point #2') == '160_6');
+assert(sheet_of('Den of Rancor', 'Unity Concord') == '160_2');
 
 -- The art ships with the addon now, so a sheet listed with no file behind it
 -- is a mistake, not a zone still waiting for art: it would drop its tab and
