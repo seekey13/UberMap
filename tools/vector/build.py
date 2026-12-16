@@ -1,0 +1,1219 @@
+"""UberMap - build vector zone maps.  See tools/vector/README.md.
+
+    python tools/vector/build.py base             families, paper, frame, compass, ribbon
+    python tools/vector/build.py boxes KEY...     where text seems to be, to write labels from
+    python tools/vector/build.py map [KEY...]     vector maps (default: every map in maps.json)
+    python tools/vector/build.py review           the side-by-side review page
+    python tools/vector/build.py all              base, map, review
+
+Reads the game's maps from build/raw (tools/vector/dump.lua writes them) and
+writes everything under build/.  --build names another folder.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+import base64
+import html
+
+import numpy as np
+import cv2
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vector as V  # noqa: E402
+import components as C  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SEEDS = {'city': '245_0'}        # a map whose frame stands for its family
+COMPASS_SPOTS = [(380, 368), (28, 368)]  # where the main family's compass sits, top-left of its box
+COMPASS_BOX = (102, 110)
+# where most of a family's maps put the title ribbon, so its median paper keeps a ghost of it
+BANNER_ZONE = {'main': (110, 36, 402, 100), 'city': (110, 36, 430, 100)}
+
+
+def load_maps_json():
+    with open(os.path.join(HERE, 'maps.json'), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def median_of(paths, rows=64):
+    """Per-pixel median of many 512 pictures, a band of rows at a time."""
+    out = np.zeros((V.SIZE, V.SIZE, 3), np.float32)
+    for y in range(0, V.SIZE, rows):
+        band = np.stack([np.asarray(Image.open(p).convert('RGB'))[y:y + rows] for p in paths])
+        out[y:y + rows] = np.median(band, axis=0) / 255
+    return out
+
+
+def erase(src, base, mask, r=2):
+    """src with what is under mask painted over from around it, in the ink alone:
+    the paper and the grid under a word or a leader stay as they are."""
+    ratio = np.clip(src / np.maximum(base, 1e-3), 0, 1.5) / 1.5
+    return np.clip(inpaint(ratio, mask, r) * 1.5 * base, 0, 1)
+
+
+def footprint(drawn, r=1):
+    """Where a part drawn over white (a compass, a ribbon) puts any ink, a pixel
+    wider all round."""
+    return cv2.dilate((V.od(drawn).sum(-1) > 0.05).astype(np.uint8), V.disk(r))
+
+
+def inpaint(img, mask, r=3):
+    u8 = np.clip(img * 255 + 0.5, 0, 255).astype(np.uint8)
+    res = cv2.inpaint(u8, mask.astype(np.uint8), r, cv2.INPAINT_TELEA)
+    return res.astype(np.float32) / 255
+
+
+# ---------------------------------------------------------------------------
+# base: families, their paper, the frame, the compass.
+# ---------------------------------------------------------------------------
+
+def cmd_base(a):
+    raw, out = a.raw, os.path.join(a.build, 'base')
+    os.makedirs(out, exist_ok=True)
+    idx = V.read_index(raw)
+    keys = sorted(k for k, r in idx.items() if r['w'] == '512' and not k.startswith('-'))
+    path = lambda k: os.path.join(raw, k + '.png')
+    t0 = time.time()
+    t_all = median_of([path(k) for k in keys])
+    seeds = {f: V.load_rgb(path(k)) for f, k in SEEDS.items()}
+    fam = {}
+    for k in keys:
+        img = V.load_rgb(path(k))
+        if V.band_match(img, t_all) >= 0.8:
+            fam[k] = 'main'
+            continue
+        for f, s in seeds.items():
+            if V.band_match(img, s) >= 0.6:
+                fam[k] = f
+                break
+    groups = {}
+    for k, f in fam.items():
+        groups.setdefault(f, []).append(k)
+    print('families:', {f: len(v) for f, v in groups.items()}, 'of', len(keys), 'maps; %.0fs' % (time.time() - t0))
+
+    # the compass, from the main family's template, and which spot each main map has it in
+    T = {f: median_of([path(k) for k in v]) for f, v in groups.items()}
+    gx = lambda im: cv2.cvtColor((im * 255).astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    cx, cy = COMPASS_SPOTS[0]
+    cw, ch = COMPASS_BOX
+    glyph = gx(T['main'])[cy:cy + ch, cx:cx + cw]
+    spot = {}
+    for k in groups['main']:
+        g = gx(V.load_rgb(path(k)))
+        sc = [float(cv2.matchTemplate(g[y - 4:y + ch + 4, x - 4:x + cw + 4], glyph, cv2.TM_CCOEFF_NORMED).max())
+              for x, y in COMPASS_SPOTS]
+        spot[k] = int(np.argmax(sc)) if max(sc) > 0.6 else -1
+    left = [k for k, s in spot.items() if s == 1]
+    print('compass: %d right, %d left, %d none' % (sum(s == 0 for s in spot.values()), len(left),
+                                                    sum(s == -1 for s in spot.values())))
+
+    frame_rects = V.frame_rects()
+    fmask = np.zeros((V.SIZE, V.SIZE), bool)
+    for _, _, x0, y0, x1, y1 in frame_rects:
+        fmask[y0:y1, x0:x1] = True
+    families = {}
+    for f, t in T.items():
+        paper = t.copy()
+        if f == 'main':
+            # under the right-hand compass: the maps that put it on the left show bare paper there
+            m = 8
+            box = (slice(cy - m, cy + ch + m), slice(cx - m, cx + cw + m))
+            under = median_of([path(k) for k in left])
+            paper[box] = under[box]
+        # letters of the rulers
+        th = V.thin_dark(t)
+        lmask = np.zeros_like(fmask)
+        for _, x0, y0, x1, y1 in V.ruler_boxes():
+            lmask[y0:y1, x0:x1] |= (th[y0:y1, x0:x1] > 0.12) & (t[y0:y1, x0:x1].max(-1) > 0.35)
+        lmask = cv2.dilate(lmask.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        mask = fmask | lmask
+        # whatever compass and banner the median kept
+        if f != 'main':
+            g = gx(t)
+            r = cv2.matchTemplate(g, glyph, cv2.TM_CCOEFF_NORMED)
+            _, sc, _, (px, py) = cv2.minMaxLoc(r)
+            if sc > 0.6:
+                cm = np.zeros_like(fmask)
+                th4 = V.thin_dark(t, r=5)
+                cm[py - 4:py + ch + 4, px - 4:px + cw + 4] = True
+                mask |= cv2.dilate((cm & (th4 > 0.08)).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+                print(f'{f}: compass in the template at ({px}, {py}), {sc:.2f}')
+        if f in BANNER_ZONE:
+            x0, y0, x1, y1 = BANNER_ZONE[f]
+            bm = np.zeros_like(fmask)
+            bm[y0:y1, x0:x1] = V.thin_dark(t)[y0:y1, x0:x1] > 0.05
+            mask |= cv2.dilate(bm.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+        mask &= t.max(-1) > 0.3            # the burnt edges stay as they are
+        paper = np.where(mask[..., None], inpaint(paper, mask), paper)
+        V.save_rgb(os.path.join(out, f'paper-{f}.png'), paper)
+        V.save_rgb(os.path.join(out, f'template-{f}.png'), t)
+
+        # the frame: each piece's colour is what it multiplies the paper by
+        ratio = V.ink_of(t, paper)
+        rects = []
+        for kind, side, x0, y0, x1, y1 in frame_rects:
+            c = np.median(ratio[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+            if c.min() < 0.985:
+                rects.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="{V.hexc(c)}"/>')
+        # the ruler's letters are one face at one size: find those on the top row,
+        # which no torn edge reaches, then place every letter in them
+        letters = []
+        target = V.thin_dark(V.ink_of(t, paper, dark=0.5))
+        top = [b for b in V.ruler_boxes() if b[2] == 0]
+        best = None
+        for fam_ in V.FONTS:
+            for size in np.arange(7.0, 12.01, 0.25):
+                fits = [V.fit_text(target, b[1:], b[0], 'roman', [fam_], False, size=size, sx=1.0) for b in top]
+                sc = float(np.mean([ft['score'] for ft in fits if ft]))
+                if best is None or sc > best[0]:
+                    best = (sc, fam_, float(size))
+        _, face, size = best
+        refit = []
+        for text, x0, y0, x1, y1 in V.ruler_boxes():
+            ft = V.fit_text(target, (x0, y0, x1, y1), text, 'roman', [face], False, size=size, sx=1.0)
+            if ft is not None:
+                ft['side'] = 'top' if y0 == 0 else 'bottom' if y0 == 500 else 'left' if x0 == 0 else 'right'
+                refit.append(ft)
+        cols = []
+        for ft in refit:
+            y0m, x0m, mk = ft['mask']
+            sel = mk > 0.6
+            reg = ratio[y0m:y0m + mk.shape[0], x0m:x0m + mk.shape[1]]
+            if sel.sum() > 2:
+                cols.append(np.median(reg[sel], axis=0))
+        c = np.median(np.array(cols), axis=0)     # one ink for the whole ruler
+        # a regular layout: each side's numbers share a column, each row's letters a baseline
+        sides = {}
+        for ft in refit:
+            sides.setdefault(ft['side'], []).append(ft)
+        for side, fts in sides.items():
+            if side in ('top', 'bottom'):
+                v = float(np.median([ft['y'] for ft in fts]))
+                for ft in fts:
+                    ft['y'] = v
+            else:   # numbers are centred on their column, one or two digits alike
+                w = {id(ft): V.font(face, False, size).getlength(ft['text']) for ft in fts}
+                mid = float(np.median([ft['x'] + w[id(ft)] / 2 for ft in fts]))
+                for ft in fts:
+                    ft['x'] = mid - w[id(ft)] / 2
+        for ft in refit:
+            letters.append(V.text_svg(ft, c))
+        svg = f'<g id="frame" style="mix-blend-mode:multiply">{"".join(rects)}<g id="ruler">{"".join(letters)}</g></g>'
+        with open(os.path.join(out, f'frame-{f}.svg.part'), 'w', encoding='utf-8') as fo:
+            fo.write(svg)
+        families[f] = {'maps': len(groups[f]), 'ruler_face': face, 'ruler_size': round(size, 2),
+                       'ruler_fit': round(float(np.mean([ft['score'] for ft in refit])), 3)}
+        print(f'{f}: {len(rects)} frame pieces, ruler in {face} {size:.1f}, fit {families[f]["ruler_fit"]}')
+
+    clean_paper(out, T)
+    # one frame for every map: the families share its design, and the city
+    # family's is measured where nothing is burnt
+    with open(os.path.join(out, 'frame.svg.part'), 'w', encoding='utf-8') as fo:
+        fo.write(open(os.path.join(out, 'frame-city.svg.part'), encoding='utf-8').read())
+
+    # the compass and the title ribbon: standard parts, drawn from geometry and
+    # fitted to the main family, over its bare paper and frame
+    white = '<rect width="512" height="512" fill="white"/>'
+    frame_f = V.render(V.svg_doc(white + open(os.path.join(out, 'frame.svg.part'), encoding='utf-8').read()
+                                 .replace('mix-blend-mode:multiply', '')), background='white')
+    base_main = V.load_rgb(os.path.join(out, 'paper-main.png')) * frame_f
+    cp, ink, fill = fit_compass(V.ink_of(T['main'], base_main))
+    with open(os.path.join(out, 'compass.svg.part'), 'w', encoding='utf-8') as fo:
+        fo.write(C.compass_svg(cp, V.hexc(ink), V.hexc(fill)))
+    cp['ink'], cp['fill'] = V.hexc(ink), V.hexc(fill)
+    ribbon = fit_ribbon(raw, groups['main'], base_main)
+    with open(os.path.join(out, 'families.json'), 'w') as fo:
+        json.dump({'families': families, 'map_family': fam, 'compass_spot': spot,
+                   'compass_origin': COMPASS_SPOTS[0], 'compass': cp, 'ribbon': ribbon}, fo, indent=1)
+
+
+def clean_paper(out, T, reach=48):
+    """One paper for every map, its edge clean: no burns, no tears, no border.
+    The main family's paper is the median of 589 maps, so its grain is the
+    cleanest, but its edges are burnt and torn; the city family's is the same
+    parchment, unburnt.  So: the main paper, with every burnt spot near the
+    edge taken from the city paper, then anything still dark at the edge (the
+    city's ruled border, and what painting the ruler letters out pulled in from
+    it) painted over from the paper beside it.  Writes paper.png, and
+    burnt-main.png: the spots a main map's own picture is cleaned at."""
+    pm = V.load_rgb(os.path.join(out, 'paper-main.png'))
+    pc = V.load_rgb(os.path.join(out, 'paper-city.png'))
+    near = np.zeros(pm.shape[:2], bool)
+    near[:reach] = near[-reach:] = True
+    near[:, :reach] = near[:, -reach:] = True
+    burnt = (np.abs(pm - pc).max(-1) > 18 / 255) & near
+    burnt = cv2.dilate(burnt.astype(np.uint8), V.disk(2)).astype(bool)
+    w = np.clip(cv2.GaussianBlur(burnt.astype(np.float32), (0, 0), 1.5) * 1.5, 0, 1)[..., None]
+    paper = pm * (1 - w) + pc * w
+    edge = np.zeros_like(near)
+    edge[:3] = edge[-3:] = True
+    edge[:, :3] = edge[:, -3:] = True
+    dark = ((paper.mean(-1) < 0.62) & near) | edge
+    dark = cv2.dilate(dark.astype(np.uint8), V.disk(2)).astype(bool)
+    paper = np.where(dark[..., None], inpaint(paper, dark, 5), paper)
+    # the outermost strip, mirrored from the paper just inside it, so the grain runs on
+    k = 6
+    paper[:k] = paper[2 * k - 1:k - 1:-1]
+    paper[-k:] = paper[-k - 1:-2 * k - 1:-1]
+    paper[:, :k] = paper[:, 2 * k - 1:k - 1:-1]
+    paper[:, -k:] = paper[:, -k - 1:-2 * k - 1:-1]
+    V.save_rgb(os.path.join(out, 'paper.png'), paper)
+    cv2.imwrite(os.path.join(out, 'burnt-main.png'), ((burnt | dark) * 255).astype(np.uint8))
+    print('paper: one for every map; %d burnt and %d dark edge pixels cleaned' % (burnt.sum(), dark.sum()))
+    return ''
+
+
+def _grey(o):
+    return V.hexc([np.exp(-o)] * 3)
+
+
+def _hue(ratio, sel):
+    """How the ink's density splits over red, green and blue where 'sel' is: a
+    colour of any strength is exp(-3 * od * hue)."""
+    d = V.od(ratio[sel]).sum(0)
+    return d / max(float(d.sum()), 1e-6)
+
+
+def fit_compass(ratio):
+    """The compass's measurements, fitted to the main template's compass: drawn
+    grey and compared by optical density over the compass and nothing near it.
+    Returns them, and the colours of its lines and of its points' dark halves."""
+    from scipy.optimize import minimize
+    P0 = dict(C.COMPASS)
+    cx, cy = P0['cx'], P0['cy']
+    x0, y0, n = int(cx) - 66, int(cy) - 72, 140
+    target = V.od(ratio[y0:y0 + n, x0:x0 + n]).mean(-1)
+    yy, xx = np.mgrid[0:n, 0:n]
+    px, py = xx + x0 + 0.5 - cx, yy + y0 + 0.5 - cy
+    # the rings, and a lane along each spike: north's is longer; south's stops
+    # short of the ruler's ticks under it
+    roi = ((np.hypot(px, py) < 34) | ((np.abs(px) < 7) & (py > -66) & (py < 52))
+           | ((np.abs(py) < 7) & (np.abs(px) < 54)))
+    keys = ['cx', 'cy', 'r_outer', 'w_outer', 'r_inner', 'w_inner', 'notch', 'w_point', 'spike_half', 'w_spike',
+            'tip_north', 'tip', 'diag_tip', 'diag_base', 'w_diag']
+
+    def unpack(v):
+        P = dict(P0)
+        P.update(zip(keys, (float(x) for x in v)))
+        return P, float(v[-2]), float(v[-1])
+
+    def draw(v):
+        P, oi, of = unpack(v)
+        return V.od(V.render_window(C.compass_svg(P, _grey(oi), _grey(of)), x0, y0, n, n)).mean(-1)
+
+    def loss(v):
+        P = unpack(v)[0]
+        if min(P[k] for k in keys if k.startswith('w_')) < 0.3:
+            return 1e3
+        return float(((draw(v) - target)[roi] ** 2).mean())
+    v0 = [P0[k] for k in keys] + [P0['od_ink'], P0['od_fill']]
+    e0 = loss(v0)
+    res = minimize(loss, v0, method='Powell', options={'maxiter': 6, 'xtol': 0.01, 'ftol': 1e-6})
+    P, oi, of = unpack(res.x)
+    hue = _hue(ratio[y0:y0 + n, x0:x0 + n], roi & (draw(res.x) > 0.3))
+    P = {k: round(v, 2) for k, v in P.items()}
+    P['od_ink'], P['od_fill'] = round(oi, 3), round(of, 3)
+    print(f'compass: fitted, error {e0:.4f} -> {res.fun:.4f}')
+    return P, np.exp(-3 * oi * hue), np.exp(-3 * of * hue)
+
+
+# the title ribbon's two ends as templates: what each looks like, and where in
+# it the band's outer top corner is
+_RIB_L, _RIB_R = (36, 6), (30, 6)
+
+
+def ribbon_templates(R):
+    width = 300
+    g = C.ribbon_svg(40, 10, width, R, _grey(1.2), _grey(0.6), _grey(0.2))
+    od = V.od(V.render(V.svg_doc('<rect width="512" height="512" fill="white"/>' + g),
+                       background='white')).sum(-1).astype(np.float32)
+    L = od[10 - _RIB_L[1]:10 + 50, 40 - _RIB_L[0]:40 + 30]
+    Rt = od[10 - _RIB_R[1]:10 + 50, 40 + width - _RIB_R[0]:40 + width + 36]
+    return L, Rt
+
+
+def find_ribbon(odm, tpl, min_score=0.5):
+    """Where a map's title ribbon is, from its ink as summed OD: the band's outer
+    top-left corner, its width to the top-right one, and how well the worse of
+    its two ends matched.  None if it has none."""
+    L, Rt = tpl
+    r = cv2.matchTemplate(odm, L, cv2.TM_CCOEFF_NORMED)
+    _, sl, _, (mx, my) = cv2.minMaxLoc(r)
+    if sl < min_score:
+        return None
+    ya = max(0, my - 2)
+    xa = mx + L.shape[1] + 30
+    band = odm[ya:my + Rt.shape[0] + 2, xa:]
+    if band.shape[1] < Rt.shape[1] or band.shape[0] < Rt.shape[0]:
+        return None
+    rr = cv2.matchTemplate(band, Rt, cv2.TM_CCOEFF_NORMED)
+    _, sr, _, (qx, qy) = cv2.minMaxLoc(rr)
+    if sr < min_score:
+        return None
+    x, y = mx + _RIB_L[0], my + _RIB_L[1]
+    return x, y, xa + qx + _RIB_R[0] - x, round(float(min(sl, sr)), 3)
+
+
+def fit_ribbon(raw, keys, base):
+    """The ribbon's line weights and colours, fitted to the median of its left
+    end over every map that has one (the right end is the same, mirrored)."""
+    from scipy.optimize import minimize
+    R = dict(C.RIBBON)
+    tpl = ribbon_templates(R)
+    X0, Y0, W, H = -40, -10, 76, 62
+    ends, widths = [], []
+    for k in keys:
+        ratio = V.ink_of(V.load_rgb(os.path.join(raw, k + '.png')), base)
+        f = find_ribbon(V.od(ratio).sum(-1).astype(np.float32), tpl, 0.6)
+        if f is None or f[0] + X0 < 0 or f[1] + Y0 < 0:
+            continue
+        x, y, w, _ = f
+        ends.append(ratio[y + Y0:y + Y0 + H, x + X0:x + X0 + W])
+        widths.append(w)
+    med = np.median(np.array(ends), 0)
+    target = V.od(med).mean(-1)
+
+    def draw(v):
+        Q = {'w_dark': v[0], 'w_light': v[1]}
+        g = C.ribbon_svg(v[5], v[6], 177, Q, _grey(v[2]), _grey(v[3]), _grey(v[4]))
+        return V.od(V.render_window(g, X0, Y0, W, H)).mean(-1)
+
+    def loss(v):
+        if min(v[0], v[1]) < 0.3:
+            return 1e3
+        return float(((draw(v) - target) ** 2).mean())
+    v0 = [R['w_dark'], R['w_light'], 0.4, 0.2, 0.1, 0.0, 0.0]
+    e0 = loss(v0)
+    res = minimize(loss, v0, method='Powell', options={'maxiter': 6, 'xtol': 0.01, 'ftol': 1e-7})
+    v = [float(t) for t in res.x]
+    hue = _hue(med, draw(res.x) > 0.25)
+    out = {'w_dark': round(v[0], 2), 'w_light': round(v[1], 2), 'dx': round(v[5], 2), 'dy': round(v[6], 2),
+           'dark': V.hexc(np.exp(-3 * v[2] * hue)), 'light': V.hexc(np.exp(-3 * v[3] * hue)),
+           'shade': V.hexc(np.exp(-3 * v[4] * hue)), 'maps': len(ends),
+           'widths': [int(min(widths)), int(max(widths))]}
+    print(f'ribbon: on {len(ends)} of {len(keys)} maps, {out["widths"][0]}-{out["widths"][1]} wide; '
+          f'fitted, error {e0:.4f} -> {res.fun:.4f}')
+    return out
+
+
+# ---------------------------------------------------------------------------
+# boxes: where text seems to be.
+# ---------------------------------------------------------------------------
+
+def cmd_boxes(a):
+    base_dir = os.path.join(a.build, 'base')
+    fams = json.load(open(os.path.join(base_dir, 'families.json')))
+    out = os.path.join(a.build, 'boxes')
+    os.makedirs(out, exist_ok=True)
+    for key in a.keys:
+        f = fams['map_family'].get(key, 'main')
+        src = V.load_rgb(os.path.join(a.raw, key + '.png'))
+        base = V.load_rgb(os.path.join(base_dir, f'template-{f}.png'))
+        boxes = V.text_candidates(src, base)
+        up = 3
+        im = cv2.resize((src * 255).astype(np.uint8), (V.SIZE * up, V.SIZE * up), interpolation=cv2.INTER_CUBIC)
+        im = cv2.cvtColor(im, cv2.COLOR_RGB2BGR)
+        for i, (x0, y0, x1, y1) in enumerate(boxes):
+            cv2.rectangle(im, (x0 * up, y0 * up), (x1 * up, y1 * up), (0, 0, 255), 1)
+            cv2.putText(im, str(i), (x0 * up, y0 * up - 2), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (200, 0, 0), 1)
+        cv2.imwrite(os.path.join(out, key + '.png'), im)
+        with open(os.path.join(out, key + '.json'), 'w') as fo:
+            json.dump(boxes, fo)
+        print(key, len(boxes), 'boxes')
+        for i, b in enumerate(boxes):
+            print('  %2d %s' % (i, b))
+
+
+# ---------------------------------------------------------------------------
+# map: one map, vectorised.
+# ---------------------------------------------------------------------------
+
+def find_icons(src, base, cfg):
+    """The map's icons (a shop's sign: a tile with a navy glyph, or a navy tile):
+    each anchored by a compact navy shape, grown out over what differs from the
+    paper round it.  Returns the icons' masks and their boxes."""
+    ink = V.ink_of(src, base)
+    odm = V.od(ink).sum(-1)
+    hue = cv2.cvtColor(ink.astype(np.float32), cv2.COLOR_RGB2HSV)[..., 0]
+    navy = (odm > cfg.get('icon_od', 1.0)) & (hue >= 180) & (hue < 300)
+    ls = cv2.cvtColor(src.astype(np.float32), cv2.COLOR_RGB2LAB)
+    lb = cv2.cvtColor(base.astype(np.float32), cv2.COLOR_RGB2LAB)
+    differs = np.sqrt(((ls - lb) ** 2).sum(-1)) > cfg.get('icon_de', 12)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(navy.astype(np.uint8), connectivity=8)
+    icons = []
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if a < cfg.get('icon_min', 30) or w > 20 or h > 20:
+            continue
+        near = np.zeros_like(navy)
+        near[max(0, y - 5):y + h + 5, max(0, x - 5):x + w + 5] = True
+        grow = (differs | navy) & near
+        k, gl = cv2.connectedComponents(grow.astype(np.uint8), connectivity=8)
+        ids = np.unique(gl[lab == i])
+        m = np.isin(gl, ids[ids > 0])
+        m = V.clean_mask(m, 1, 64)
+        ys, xs = np.nonzero(m)
+        icons.append((m, (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)))
+    return icons
+
+
+def icons_svg(src, icons, cfg):
+    """Each icon in a few flat colours, shared by all the map's icons: lightest
+    underneath, each colour a touch wider than its edge so none shows a seam."""
+    if not icons:
+        return ''
+    ls = cv2.cvtColor(src.astype(np.float32), cv2.COLOR_RGB2LAB)
+    allm = np.zeros(src.shape[:2], bool)
+    for m, _ in icons:
+        allm |= m
+    px = ls[allm].astype(np.float32)
+    K = int(min(cfg.get('icon_colours', 4), len(px)))
+    _, assign, cen = cv2.kmeans(px, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.1),
+                                5, cv2.KMEANS_PP_CENTERS)
+    cls = np.full(src.shape[:2], -1, np.int32)
+    cls[allm] = assign.ravel()
+    order = np.argsort(-cen[:, 0])
+    out = []
+    for g in order:
+        rgb = cv2.cvtColor(cen[g].reshape(1, 1, 3).astype(np.float32), cv2.COLOR_LAB2RGB).reshape(3)
+        field = cv2.GaussianBlur((cls == g).astype(np.float32), (0, 0), 0.5)
+        d = V.outline(field, level=0.4, eps=0.06, corner_deg=40, min_area=0.2)
+        if d:
+            out.append(f'<path fill-rule="evenodd" fill="{V.hexc(np.clip(rgb, 0, 1))}" d="{d}"/>')
+    return f'<g id="icons">{"".join(out)}</g>'
+
+
+def _unit(v):
+    return v / max(float(np.hypot(*v)), 1e-6)
+
+
+def _bilinear(img, x, y):
+    h, w = img.shape
+    x = min(max(x, 0), w - 1.001)
+    y = min(max(y, 0), h - 1.001)
+    x0, y0 = int(x), int(y)
+    fx, fy = x - x0, y - y0
+    return (img[y0, x0] * (1 - fx) * (1 - fy) + img[y0, x0 + 1] * fx * (1 - fy)
+            + img[y0 + 1, x0] * (1 - fx) * fy + img[y0 + 1, x0 + 1] * fx * fy)
+
+
+def _ray(th, start, p, tmin, gap=3.0, most=120):
+    """Where a straight line from start through p really ends: followed half a
+    pixel at a time, re-centred on the thin dark ridge it runs along and
+    re-aimed from start, across gaps of up to 'gap'."""
+    d = _unit(p - start)
+    cur, good, miss, t = p.astype(np.float64), p.astype(np.float64), 0.0, 0.0
+    while t < most:
+        t += 0.5
+        n = np.array([-d[1], d[0]])
+        q = cur + d * 0.5
+        v, o = max((_bilinear(th, *(q + n * o - 0.5)), o) for o in np.arange(-1.0, 1.01, 0.25))
+        if v >= tmin:
+            cur = q + n * o * 0.5
+            good, miss = cur.copy(), 0.0
+            d = _unit(good - start)
+        else:
+            cur, miss = q, miss + 0.5
+            if miss > gap:
+                break
+    return good
+
+
+def _box_dist(pt, box):
+    x0, y0, x1, y1 = box
+    return float(np.hypot(max(x0 - pt[0], 0, pt[0] - x1), max(y0 - pt[1], 0, pt[1] - y1)))
+
+
+def _straight(P, eps):
+    """P as a few straight strokes, without the hook a trace makes at its end."""
+    ap = cv2.approxPolyDP(np.asarray(P, np.float32).reshape(-1, 1, 2), eps, False)[:, 0, :].astype(np.float64)
+    while len(ap) > 2 and np.hypot(*(ap[-1] - ap[-2])) < 3.0:
+        ap = ap[:-1]
+    return ap
+
+
+def _follow(cl, used, P, w, th, cfg):
+    """A leader from its first piece: the pieces that carry straight on across a
+    small gap, as one to three straight strokes, then on along the last of them
+    as far as a ridge goes (through a fill it crosses).  Returns (points, width,
+    length, pieces taken) or None."""
+    eps = cfg.get('leader_eps', 0.9)
+    ap = _straight(P, eps)
+    widths, taken = [w], set()
+    while True:
+        d = _unit(ap[-1] - ap[-2])
+        nxt = None
+        for j, (q, wq) in enumerate(cl):
+            if j in used or j in taken:
+                continue
+            for Q in (q, q[::-1]):
+                g = Q[0] - ap[-1]
+                gl = float(np.hypot(*g))
+                if gl > 3.5 or (gl >= 0.5 and np.dot(g / gl, d) < 0.8):
+                    continue
+                Qs = _straight(Q, eps)
+                if np.dot(_unit(Qs[1] - Qs[0]), d) > 0.82 and (nxt is None or gl < nxt[0]):
+                    nxt = (gl, j, Qs, wq)
+        if nxt is None:
+            break
+        taken.add(nxt[1])
+        widths.append(nxt[3])
+        ap = _straight(np.vstack([ap, nxt[2]]), eps)
+    ap = ap[:4]
+    length = float(np.hypot(*np.diff(ap, axis=0).T).sum())
+    if len(ap) < 2 or length < cfg.get('leader_min', 12):
+        return None
+    samples = [_bilinear(th, *(ap[k] + (ap[k + 1] - ap[k]) * f - 0.5))
+               for k in range(len(ap) - 1) for f in np.linspace(0, 1, 8)]
+    tmin = max(0.06, cfg.get('leader_keep', 0.25) * float(np.median(samples)))
+    end = _ray(th, ap[-2], ap[-1], tmin)
+    run = float(np.hypot(*(end - ap[-1])))
+    ap[-1] = end
+    return ap, float(np.median(widths)), length + run, taken
+
+
+def find_leaders(ratio, boxes, cfg):
+    """Leader lines: from a label, one to three straight strokes to the place it
+    names.  Each starts within a few pixels of its label's box, runs on through
+    gaps, grid lines and fills, and ends where the stroke does.  Returns, per
+    box, the polyline (label end first) and its width, or None."""
+    th = V.thin_dark(ratio, r=2)
+    lm = cv2.dilate(th, V.disk(2))
+    norm = np.where(lm > cfg.get('leader_t', 0.15), th / np.maximum(lm, 1e-6), 0)
+    up = 4
+    big = cv2.resize(norm.astype(np.float32), (V.SIZE * up, V.SIZE * up), interpolation=cv2.INTER_CUBIC) > 0.5
+    cl = [(p, w) for p, w in V.centerlines(big, up, eps=0.4) if len(p) >= 2]
+    used = set()
+    out = []
+    reach = cfg.get('leader_reach', 6)
+    for box in boxes:
+        cands = []
+        for i, (p, w) in enumerate(cl):
+            if i in used:
+                continue
+            for P in (p, p[::-1]):
+                d0, d1 = _box_dist(P[0], box), _box_dist(P[-1], box)
+                inside = sum(_box_dist(P[0] + (P[-1] - P[0]) * f, box) == 0 for f in np.linspace(0, 1, 9))
+                if d0 <= reach and d1 > d0 + 4 and inside <= 1:
+                    cands.append((i, P, w))
+        best = None
+        for i, P, w in cands:
+            got = _follow(cl, used | {i}, P, w, th, cfg)
+            if got and (best is None or got[2] > best[2]):
+                best = got + (i,)
+        if best is None:
+            out.append(None)
+            continue
+        ap, wm, _, taken, i = best
+        used |= taken | {i}
+        out.append((ap, wm))
+    return out
+
+
+def trace_lines(resid, edge_band, fill_core, t_line, cfg):
+    """Thin ink: a stroke as its centre line, in the colour of its darkest, as
+    wide as puts back the ink the source has round it; a blot as its outline.
+    Strokes of like colour and width share one path."""
+    th = V.thin_dark(resid, r=cfg.get('line_open', 2))
+    lm = cv2.dilate(th, V.disk(2))
+    norm = np.where(lm > t_line, th / np.maximum(lm, 1e-6), 0)
+    m = V.clean_mask(norm >= 0.5, cfg.get('line_min', 4), 0)
+    n, lab = cv2.connectedComponents(m.astype(np.uint8), connectivity=8)
+    kept, cols, peaks = [], [], []
+    rod = V.od(resid)
+    near = cv2.dilate(m.astype(np.uint8), V.disk(1)).astype(bool)
+    _, own = cv2.distanceTransformWithLabels((lab == 0).astype(np.uint8), cv2.DIST_L2, 3,
+                                             labelType=cv2.DIST_LABEL_CCOMP)
+    # which piece each pixel near the strokes belongs to
+    seed = np.zeros(own.max() + 1, np.int32)
+    seed[own[lab > 0]] = lab[lab > 0]
+    owner = np.where(near, seed[own], 0)
+    area = np.bincount(lab.ravel(), minlength=n)
+    ink_sum = np.stack([np.bincount(owner.ravel(), weights=rod[..., c].ravel(), minlength=n) for c in range(3)], -1)
+    # a stroke's own ink, over the faint grain of the paper round it
+    ring = cv2.dilate(m.astype(np.uint8), V.disk(3)).astype(bool) & ~near
+    bg = float(np.median(rod[ring].sum(-1))) if ring.any() else 0.0
+    own_ink = np.bincount(lab.ravel(), weights=np.maximum(rod.sum(-1) - bg, 0).ravel(), minlength=n)
+    for i in range(1, n):
+        comp = lab == i
+        core = comp & (norm > 0.75)
+        peak = V.od(np.median(resid[core if core.sum() >= 1 else comp], axis=0))
+        dark = np.percentile(rod[comp], cfg.get('stroke_pct', 85), axis=0)
+        # a piece that only shadows a fill's edge is the fill's, not a line
+        if (comp & edge_band).sum() > cfg.get('edge_share', 0.7) * comp.sum():
+            continue
+        # nor is a scrap of the hatching inside one
+        if area[i] < cfg.get('hatch_max', 20) and (comp & fill_core).sum() > 0.7 * comp.sum():
+            continue
+        # as much ink as the source has around the stroke, spread over the stroke
+        o = np.minimum(ink_sum[i] / max(area[i], 1), 1.6 * peak + 0.05)
+        kept.append(i)
+        cols.append(np.exp(-np.maximum(o, 0)))
+        peaks.append(np.exp(-np.maximum(dark, peak)))
+    if not kept:
+        return [], {}
+    kept = np.array(kept)
+    cols = np.array(cols, np.float32)
+    peaks = np.array(peaks, np.float32)
+    K = min(cfg.get('line_colours', 20), len(cols))
+    if K > 1:
+        labc = cv2.cvtColor(peaks.reshape(-1, 1, 3), cv2.COLOR_RGB2LAB).reshape(-1, 3)
+        _, assign, _ = cv2.kmeans(labc, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.1),
+                                  4, cv2.KMEANS_PP_CENTERS)
+        assign = assign.ravel()
+    else:
+        assign = np.zeros(len(cols), int)
+    group = np.full(n, -1, np.int32)
+    group[kept] = assign
+    gcol = [np.median(cols[assign == g], axis=0) if (assign == g).any() else None for g in range(K)]
+    gpeak = [np.median(peaks[assign == g], axis=0) if (assign == g).any() else None for g in range(K)]
+    pidx = np.full(n, -1, np.int32)
+    pidx[kept] = np.arange(len(kept))
+    # a broad piece (a dot, a blot) is drawn as its outline; a stroke as its
+    # centre line, with the width it has
+    dt = cv2.distanceTransform(m.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    broad = np.bincount(lab[dt >= cfg.get('broad_dt', 2.0)], minlength=n) >= 3
+    paths = []
+    for g in range(K):
+        ids = kept[(assign == g) & broad[kept]]
+        if len(ids) == 0:
+            continue
+        gm = np.isin(lab, ids)
+        field = np.where(cv2.dilate(gm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0, norm, 0)
+        d = V.outline(field, level=0.5, eps=cfg.get('line_eps', 0.08), corner_deg=cfg.get('corner', 55),
+                      min_area=0.25)
+        if d:
+            paths.append(f'<path fill-rule="evenodd" fill="{V.hexc(gcol[g])}" d="{d}"/>')
+    thin_ids = kept[~broad[kept]]
+    if len(thin_ids):
+        up = 4
+        tm = np.isin(lab, thin_ids)
+        field = np.where(cv2.dilate(tm.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0, norm, 0)
+        big = cv2.resize(field.astype(np.float32), (V.SIZE * up, V.SIZE * up), interpolation=cv2.INTER_CUBIC) > 0.5
+        found = []
+        plen = np.zeros(n)
+        for pts, w in V.centerlines(big, up, eps=cfg.get('stroke_eps', 0.3)):
+            ix = np.clip(pts.astype(int), 0, V.SIZE - 1)
+            ps = lab[ix[:, 1], ix[:, 0]]
+            ps = ps[(ps > 0) & (group[ps] >= 0)]
+            if len(ps):
+                i = int(np.bincount(ps).argmax())
+                ln = float(np.hypot(*np.diff(pts, axis=0).T).sum()) if len(pts) > 1 else 0.5
+                plen[i] += max(ln, 0.5)
+                found.append((pts, i, int(group[i])))
+        # the width that puts the piece's ink back, drawn in its darkest colour
+        wpiece = np.zeros(n)
+        for i in np.nonzero(plen)[0]:
+            pk = V.od(peaks[pidx[i]]).sum()
+            wpiece[i] = np.clip(own_ink[i] / max(pk * plen[i], 1e-6), 0.35, 3.0)
+        strokes = {}
+        for pts, w, g in V.bridge([(p, wpiece[i], g) for p, i, g in found], cfg.get('bridge_gap', 4.0)):
+            wq = round(max(0.3, round(w / 0.15) * 0.15), 2)
+            strokes.setdefault((g, wq), []).append(V.open_curve(pts, cfg.get('stroke_corner', 30)))
+        for (g, wq), ds in sorted(strokes.items()):
+            paths.append(f'<path fill="none" stroke="{V.hexc(gpeak[g])}" stroke-width="{wq:g}" '
+                         f'stroke-linecap="round" stroke-linejoin="round" d="{"".join(ds)}"/>')
+    return paths, {'threshold': t_line, 'pieces': int(len(kept)), 'dropped': int(n - 1 - len(kept)), 'colours': int(K)}
+
+
+def patches(src, rec, cfg):
+    """Flat patches of the source's colour where the reconstruction misses by more
+    than a just-visible difference, a few colours, each traced as one path."""
+    ls = cv2.cvtColor(src.astype(np.float32), cv2.COLOR_RGB2LAB)
+    lr = cv2.cvtColor(rec.astype(np.float32), cv2.COLOR_RGB2LAB)
+    # mostly a matter of hue: a stroke a shade too light is the lines' business
+    d = ls - lr
+    err = cv2.GaussianBlur(np.sqrt((cfg.get('patch_l', 0.7) * d[..., 0]) ** 2 + d[..., 1] ** 2 + d[..., 2] ** 2),
+                           (0, 0), 0.8)
+    m = cv2.morphologyEx((err > cfg.get('patch_de', 9)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    m = V.clean_mask(m, cfg.get('patch_min', 10), 4)
+    if not m.any():
+        return '', [], {'area': 0}
+    sm = cv2.GaussianBlur(ls, (0, 0), 0.7)
+    px = sm[m].astype(np.float32)
+    K = int(min(cfg.get('patch_colours', 12), max(1, len(px) // 40)))
+    _, assign, cen = cv2.kmeans(px, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.2),
+                                3, cv2.KMEANS_PP_CENTERS)
+    lab = np.full(m.shape, -1, np.int32)
+    lab[m] = assign.ravel()
+    paths = []
+    for g in range(K):
+        gm = lab == g
+        if gm.sum() < 4:
+            continue
+        rgb = cv2.cvtColor(cen[g].reshape(1, 1, 3).astype(np.float32), cv2.COLOR_LAB2RGB).reshape(3)
+        field = cv2.GaussianBlur(gm.astype(np.float32), (0, 0), 0.6)
+        d = V.outline(field, level=0.5, eps=cfg.get('patch_eps', 0.1), corner_deg=cfg.get('corner', 55),
+                      min_area=0.5)
+        if d:
+            paths.append(f'<path fill-rule="evenodd" fill="{V.hexc(np.clip(rgb, 0, 1))}" d="{d}"/>')
+    svg = f'<g id="patches" filter="url(#soft)">{"".join(paths)}</g>' if paths else ''
+    return svg, paths, {'area': int(m.sum()), 'colours': K, 'pieces': len(paths)}
+
+
+def thick(mask, r):
+    """Only the pieces of a mask that are at least 2r across somewhere: where ink
+    strokes meet they can look broad for a pixel or two, a fill never does."""
+    m = mask.astype(np.uint8)
+    n, lab = cv2.connectedComponents(m, connectivity=8)
+    if n <= 1:
+        return mask.astype(bool)
+    dt = cv2.distanceTransform(m, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    best = np.zeros(n)
+    np.maximum.at(best, lab.ravel(), dt.ravel())
+    ok = best >= r
+    ok[0] = False
+    return ok[lab]
+
+
+# the map inks, by the hue of what they take from the paper (HSV hue of the
+# ink ratio): browns and oranges, greens, blues, purples
+HUE_SECTORS = [('orange', 330, 70), ('green', 70, 165), ('blue', 165, 285), ('purple', 285, 330)]
+
+
+def hue_classes(ink, mask, min_px=60, min_sat=0.06, sectors=None):
+    """Split a mask by ink family.  The families are fixed hue sectors: a small
+    ink (a few pools of water) is still its own family, which a search for
+    peaks among a map's hues would lose under the big one.  Pixels too grey to
+    say take the family of the nearest pixel that can."""
+    hsv = cv2.cvtColor(ink.astype(np.float32), cv2.COLOR_RGB2HSV)
+    hue, sat = hsv[..., 0], hsv[..., 1]
+    rel = mask & (sat > min_sat)
+    lab_px = np.zeros(mask.shape, np.int32)
+    names = []
+    for name, h0, h1 in (sectors or HUE_SECTORS):
+        inside = (hue >= h0) & (hue < h1) if h0 < h1 else (hue >= h0) | (hue < h1)
+        sel = rel & inside
+        if sel.sum() >= min_px:
+            names.append(name)
+            lab_px[sel] = len(names)
+    if len(names) <= 1:
+        return [mask], names or ['ink']
+    zero = (lab_px == 0).astype(np.uint8)
+    _, nearest = cv2.distanceTransformWithLabels(zero, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    flat = lab_px.ravel()
+    zy, zx = np.nonzero(zero == 0)
+    lut = np.zeros(nearest.max() + 1, np.int32)
+    lut[nearest[zy, zx]] = flat[zy * V.SIZE + zx]
+    full = lut[nearest]
+    return [mask & (full == i + 1) for i in range(len(names))], names
+
+
+def hue_evidence(ink, amt, name, min_amt=0.06, min_sat=0.06, sectors=None):
+    """Where an ink family's hue shows, even where it is too light to pass as
+    a fill by its amount: a pale wash of sea is still plainly blue."""
+    hsv = cv2.cvtColor(ink.astype(np.float32), cv2.COLOR_RGB2HSV)
+    hue, sat = hsv[..., 0], hsv[..., 1]
+    h0, h1 = next((a, b) for n, a, b in (sectors or HUE_SECTORS) if n == name)
+    inside = (hue >= h0) & (hue < h1) if h0 < h1 else (hue >= h0) | (hue < h1)
+    ev = (inside & (sat > min_sat) & (amt > min_amt)).astype(np.float32)
+    return cv2.GaussianBlur(ev, (0, 0), 1.5) > 0.45
+
+
+def cmd_map(a):
+    cfg_all = load_maps_json()
+    keys = a.keys or list(cfg_all['maps'])
+    base_dir = os.path.join(a.build, 'base')
+    fams = json.load(open(os.path.join(base_dir, 'families.json')))
+    out = os.path.join(a.build, 'maps')
+    os.makedirs(out, exist_ok=True)
+    compass = open(os.path.join(base_dir, 'compass.svg.part'), encoding='utf-8').read()
+    for key in keys:
+        t0 = time.time()
+        cfg = dict(cfg_all.get('defaults', {}))
+        cfg.update(cfg_all['maps'].get(key, {}))
+        res = vectorise(key, cfg, a.raw, base_dir, fams, compass)
+        svg = res.pop('svg')
+        with open(os.path.join(out, key + '.svg'), 'w', encoding='utf-8') as fo:
+            fo.write(svg)
+        for size in (512, 2048):
+            img = V.render(svg, size, resources=base_dir, background='white')
+            V.save_rgb(os.path.join(out, f'{key}_{size}.png'), img)
+        src = V.load_rgb(os.path.join(a.raw, key + '.png'))
+        r512 = V.load_rgb(os.path.join(out, f'{key}_512.png'))
+        res['metrics'] = metrics(src, r512, V.load_rgb(os.path.join(base_dir, f'template-{res["family"]}.png')))
+        res['bytes'] = len(svg.encode('utf-8'))
+        with open(os.path.join(out, key + '.json'), 'w', encoding='utf-8') as fo:
+            json.dump(res, fo, indent=1, ensure_ascii=False)
+        m = res['metrics']
+        print(f'{key} {cfg.get("name", "")}: dE mean {m["de_mean"]} (drawn parts {m["de_content"]}), '
+              f'{res["bytes"] // 1024} KB, {time.time() - t0:.0f}s')
+
+
+def metrics(src, rec, template):
+    ls = cv2.cvtColor(src.astype(np.float32), cv2.COLOR_RGB2LAB)
+    lr = cv2.cvtColor(rec.astype(np.float32), cv2.COLOR_RGB2LAB)
+    de = np.sqrt(((ls - lr) ** 2).sum(-1))
+    content = np.abs(src - template).max(-1) > 16 / 255
+    return {'de_mean': round(float(de.mean()), 2), 'de_content': round(float(de[content].mean()), 2),
+            'de_p95': round(float(np.percentile(de, 95)), 2)}
+
+
+def vectorise(key, cfg, raw, base_dir, fams, compass):
+    f = fams['map_family'].get(key, 'main')
+    src = V.load_rgb(os.path.join(raw, key + '.png'))
+    # the ink is measured against the paper the map was painted on; the drawing
+    # goes on the one clean paper every map shares
+    own = os.path.join(base_dir, f'paper-{f}.png')
+    paper = V.load_rgb(own if f != 'main' and os.path.exists(own) else os.path.join(base_dir, 'paper.png'))
+    frame = open(os.path.join(base_dir, 'frame.svg.part'), encoding='utf-8').read()
+    white = '<rect width="512" height="512" fill="white"/>'
+    frame_f = V.render(V.svg_doc(white + frame.replace('mix-blend-mode:multiply', '')), background='white')
+    base = paper * frame_f
+    burnt_p = os.path.join(base_dir, f'burnt-{f}.png')
+    if os.path.exists(burnt_p):
+        burnt = cv2.imread(burnt_p, cv2.IMREAD_GRAYSCALE) > 0
+        src = np.where(burnt[..., None], base, src)
+    defs = [V.soft_filter(cfg.get('blur', 0.2))]
+    data = {'key': key, 'name': cfg.get('name', ''), 'family': f}
+
+    # compass: the symbol, wherever it best matches
+    ox, oy = fams['compass_origin']
+    sym_f = V.render(V.svg_doc(white + compass), background='white')
+    cw, ch = COMPASS_BOX
+    gl = V.od(sym_f[oy:oy + ch, ox:ox + cw]).sum(-1).astype(np.float32)
+    ink0 = V.od(V.ink_of(src, base)).sum(-1).astype(np.float32)
+    r = cv2.matchTemplate(ink0, gl, cv2.TM_CCOEFF_NORMED)
+    _, sc, _, (px, py) = cv2.minMaxLoc(r)
+    symbols = ''
+    if sc > 0.5:
+        dx, dy = px - ox, py - oy
+        defs.append(compass.replace('<g id="compass"', '<g id="compass-sym"', 1))
+        symbols = f'<use href="#compass-sym" transform="translate({dx} {dy})"/>'
+        shifted = np.ones_like(sym_f)
+        ys, xs = slice(max(0, dy), min(512, 512 + dy)), slice(max(0, dx), min(512, 512 + dx))
+        shifted[ys, xs] = sym_f[max(0, -dy):512 - max(0, dy), max(0, -dx):512 - max(0, dx)]
+        base = base * shifted
+        # what the drawn compass leaves of the painted one is nothing to trace
+        src = erase(src, base, footprint(shifted))
+        data['compass'] = {'x': dx, 'y': dy, 'score': round(sc, 3)}
+
+    # the title ribbon: the standard one, its band stretched to this map's
+    rib = fams.get('ribbon')
+    found = find_ribbon(ink0, ribbon_templates(rib), 0.55) if rib and cfg.get('ribbon', True) else None
+    if found:
+        x, y, width, sc = found
+        x, y = x + rib['dx'], y + rib['dy']
+        g = C.ribbon_svg(x, y, width, rib, rib['dark'], rib['light'], rib['shade'], gid='ribbon')
+        symbols += g
+        rf = V.render(V.svg_doc(white + g), background='white')
+        base = base * rf
+        # the game's ends are only nearly mirror images: a wider margin round them
+        ends = V.render(V.svg_doc(white + C.ribbon_svg(x, y, width, rib, '#000', '#000', '#000', band=False)),
+                        background='white')
+        src = erase(src, base, footprint(rf) | footprint(ends, 3))
+        data['ribbon'] = {'x': round(x, 2), 'y': round(y, 2), 'width': width, 'score': sc}
+
+    # icons: traced in flat colour, then taken out of the picture
+    icons = find_icons(src, base, cfg) if cfg.get('icons', True) else []
+    icon_svg = icons_svg(src, icons, cfg)
+    if icons:
+        im = np.zeros((V.SIZE, V.SIZE), np.uint8)
+        for m, _ in icons:
+            im |= m.astype(np.uint8)
+        src = erase(src, base, cv2.dilate(im, np.ones((3, 3), np.uint8)))
+    data['icons'] = [list(b) for _, b in icons]
+
+    # text: fitted, then taken out of the picture so nothing else traces it
+    ratio = V.ink_of(src, base)
+    target = V.thin_dark(ratio, r=2)
+    tmask = np.zeros((V.SIZE, V.SIZE), np.float32)
+    texts, labels = [], []
+    styles = cfg.get('fonts', {})
+    labs = cfg.get('labels', [])
+    sty = lambda lab: lab.get('style', 'roman')
+
+    def fit(lab, fam, size=None):
+        return V.fit_text(target, lab['box'], lab['text'], sty(lab), [fam], sty(lab) == 'italic',
+                          k=lab.get('k', 0.8), size=size)
+    # one face per style for the whole map: the one that fits its labels best
+    fits = {}
+    for i, lab in enumerate(labs):
+        for fam in ([styles[sty(lab)]] if sty(lab) in styles else list(V.FONTS)):
+            fits[(i, fam)] = fit(lab, fam)
+    face = {}
+    for style in {sty(lab) for lab in labs}:
+        idx = [i for i, lab in enumerate(labs) if sty(lab) == style]
+        cands = {fam for (i, fam) in fits if i in idx}
+        face[style] = max(cands, key=lambda fam: sum((fits[(i, fam)] or {}).get('score', 0) for i in idx))
+    chosen = [fits[(i, face[sty(lab)])] for i, lab in enumerate(labs)]
+    # a label that fits badly (a line runs through its box) is refit at the
+    # size its style has on the rest of the map
+    for style in {sty(lab) for lab in labs}:
+        good = [chosen[i]['size'] for i, lab in enumerate(labs)
+                if sty(lab) == style and chosen[i] and chosen[i]['score'] >= 0.65]
+        if not good:
+            continue
+        for i, lab in enumerate(labs):
+            if sty(lab) == style and (chosen[i] is None or chosen[i]['score'] < 0.65):
+                alt = fit(lab, face[style], float(np.median(good)))
+                if alt and (chosen[i] is None or alt['score'] > chosen[i]['score']):
+                    chosen[i] = alt
+    # the lines of one label share a size
+    groups = {}
+    for i, lab in enumerate(labs):
+        if lab.get('group') and chosen[i]:
+            groups.setdefault(lab['group'], []).append(i)
+    for idx in groups.values():
+        size = float(np.median([chosen[i]['size'] for i in idx]))
+        for i in idx:
+            chosen[i] = fit(labs[i], face[sty(labs[i])], size) or chosen[i]
+    data['faces'] = face
+    for lab, ft in zip(labs, chosen):
+        style = sty(lab)
+        italic = style == 'italic'
+        if ft is None:
+            print('  no text found for', lab['text'])
+            continue
+        y0m, x0m, mk = ft['mask']
+        h, w = mk.shape
+        tmask[y0m:y0m + h, x0m:x0m + w] = np.maximum(tmask[y0m:y0m + h, x0m:x0m + w], mk)
+        sel = mk > 0.55
+        reg = ratio[y0m:y0m + h, x0m:x0m + w]
+        if sel.sum() > 2:
+            # as much ink as the painted letters hold, spread over the fitted ones
+            near = cv2.dilate((mk > 0.05).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+            tot = (V.od(reg) * near[..., None]).sum((0, 1)) / max(float(mk.sum()), 1e-6)
+            core = np.percentile(V.od(reg[sel]), 90, axis=0)
+            c = np.exp(-np.minimum(tot, 1.3 * core + 0.05)) * cfg.get('text_darken', 1.0)
+        else:
+            c = np.array([0.5, 0.4, 0.3])
+        c = np.clip(c, 0, 1)
+        texts.append(V.text_svg(ft, c))
+        labels.append({'text': lab['text'], 'group': lab.get('group'), 'style': style, 'font': ft['family'],
+                       'italic': italic, 'x': round(ft['x'], 2), 'y': round(ft['y'], 2),
+                       'size': round(ft['size'], 2), 'sx': round(ft['sx'], 3), 'color': V.hexc(c),
+                       'fit': round(ft['score'], 3)})
+    data['labels'] = labels
+    rm = cv2.dilate((tmask > 0.08).astype(np.uint8), np.ones((3, 3), np.uint8))
+    for x0, y0, x1, y1 in cfg.get('erase', []):
+        rm[y0:y1, x0:x1] = 1
+    if 'ribbon' in data:
+        # inside the ribbon's band is the title and nothing else: whatever of
+        # the painted title the fitted one leaves (a J's tail) goes too
+        r = data['ribbon']
+        side, top, bottom = C.RIBBON_INSIDE
+        rm[int(np.ceil(r['y'] + top)):int(r['y'] + bottom),
+           int(np.ceil(r['x'] + side)):int(r['x'] + r['width'] - side)] = 1
+    src_nt = erase(src, base, rm) if rm.any() else src
+
+    # leaders: a label's line to what it names, found from the label, drawn
+    # as straight strokes and taken out of the picture like the text
+    boxes, owners = [], []
+    for gname in dict.fromkeys(lab.get('group') or f'#{i}' for i, lab in enumerate(labs)):
+        idx = [i for i, lab in enumerate(labs) if (lab.get('group') or f'#{i}') == gname]
+        if any(labs[i].get('leader', sty(labs[i]) != 'caps') is False for i in idx):
+            continue
+        bx = np.array([labs[i]['box'] for i in idx])
+        boxes.append((bx[:, 0].min(), bx[:, 1].min(), bx[:, 2].max(), bx[:, 3].max()))
+        owners.append(idx[0])
+    leader_svg = ''
+    found = find_leaders(V.ink_of(src_nt, base), boxes, cfg) if boxes else []
+    lrm = np.zeros((V.SIZE, V.SIZE), np.uint8)
+    lpaths = []
+    rod = V.od(V.ink_of(src_nt, base))
+    broad = cv2.morphologyEx(rod.sum(-1), cv2.MORPH_OPEN, V.disk(2))
+    for own, lead in zip(owners, found):
+        if lead is None:
+            continue
+        pts, w = lead
+        band = np.zeros((V.SIZE, V.SIZE), np.uint8)
+        cv2.polylines(band, [np.round((pts - 0.5) * 8).astype(np.int32).reshape(-1, 1, 2)], False, 1, 3,
+                      lineType=cv2.LINE_8, shift=3)
+        length = float(np.hypot(*np.diff(pts, axis=0).T).sum())
+        # its ink, measured where it crosses bare paper
+        bare = band.astype(bool) & (broad < 0.15)
+        sel = bare if bare.sum() >= 6 else band.astype(bool)
+        tot = rod[sel].sum(0) * (band.sum() / max(sel.sum(), 1)) / max(w * length, 1e-6)
+        col = np.exp(-np.clip(tot, 0, 2.5))
+        lrm |= cv2.dilate(band, np.ones((2, 2), np.uint8))
+        wq = max(0.6, round(w * 4) / 4)
+        lpaths.append(f'<path fill="none" stroke="{V.hexc(col)}" stroke-width="{wq:g}" stroke-linecap="round" '
+                      f'stroke-linejoin="round" d="{V.open_curve(pts, 1)}"/>')
+        labels_leader = [[round(float(x), 2), round(float(y), 2)] for x, y in pts]
+        for lb in labels:
+            if lb['text'] == labs[own]['text'] and lb.get('group') == labs[own].get('group'):
+                lb['leader'] = labels_leader
+                break
+    if lpaths:
+        leader_svg = f'<g id="leaders" style="mix-blend-mode:multiply">{"".join(lpaths)}</g>'
+        src_nt = erase(src_nt, base, lrm)
+    data['leaders'] = len(lpaths)
+
+    # light: what is lighter than the paper
+    light_svg = ''
+    lc = np.clip(1 - (1 - src_nt) / np.maximum(1 - base, 1e-3), 0, 1)
+    lc = np.where((src_nt > base).any(-1, keepdims=True), lc, 0)
+    lamt = cv2.GaussianBlur(lc.mean(-1), (0, 0), 0.7)
+    lt = cfg.get('light_t', 0.10)
+    lmask = cv2.morphologyEx((lamt > lt).astype(np.uint8), cv2.MORPH_OPEN, V.disk(cfg.get('light_open', 0)))
+    lmask = V.clean_mask(lmask, cfg.get('light_min', 12), 6)
+    base1 = base
+    if lmask.any():
+        prof = V.profile(lmask, lc)
+        d = V.outline(cv2.GaussianBlur(lmask.astype(np.float32), (0, 0), 0.6), corner_deg=cfg.get('corner', 55))
+        df, body = V.shaded('L0', d, prof, cfg.get('blur', 0.2))
+        defs.append(df)
+        light_svg = f'<g id="light" style="mix-blend-mode:screen">{body}</g>'
+        lr = V.render(V.svg_doc('<rect width="512" height="512" fill="black"/><defs>' + defs[0] + df + '</defs>'
+                                + body), background='black')
+        base1 = 1 - (1 - base) * (1 - lr)
+        data['light'] = {'area': int(lmask.sum()), 'profile': [[round(b, 2), V.hexc(c)] for b, c in prof]}
+
+    # fills: broad ink, by hue
+    ink = V.ink_of(src_nt, base1)
+    amt = cv2.GaussianBlur(V.od(ink).sum(-1), (0, 0), 0.7)
+    opened = cv2.morphologyEx(amt, cv2.MORPH_OPEN, V.disk(cfg.get('fill_open', 2)))
+    fmask = V.clean_mask(opened > cfg.get('fill_t', 0.16), cfg.get('fill_min', 60), cfg.get('fill_hole', 12))
+    fmask = thick(fmask, cfg.get('fill_thick', 2.5))
+    fills_svg, fill_bodies, fdefs = '', [], []
+    data['fills'] = []
+    edge_band = np.zeros_like(fmask)
+    fill_core = np.zeros_like(fmask)
+    if fmask.any():
+        classes, names = (hue_classes(ink, fmask, cfg.get('fill_min', 60)) if cfg.get('fill_hues', True)
+                          else ([fmask], ['ink']))
+        close = V.disk(cfg.get('fill_close', 2))
+        biggest = max(range(len(classes)), key=lambda i: classes[i].sum())
+        # the map's main ink must be broad to count as a fill; another ink is
+        # there because of its hue, and may be as narrow as a pool
+        for i in range(len(classes)):
+            if i != biggest and names[i] in {n for n, _, _ in HUE_SECTORS}:
+                ev = hue_evidence(ink, amt, names[i])
+                # grown only into what touches it, and never into another ink
+                grown = cv2.dilate(classes[i].astype(np.uint8), V.disk(6)).astype(bool) & ev
+                classes[i] = classes[i] | (grown & ~fmask)
+        anyc = np.zeros_like(fmask)
+        for cm in classes:
+            anyc |= cm
+        classes = [thick(V.clean_mask(cv2.morphologyEx(cm.astype(np.uint8), cv2.MORPH_CLOSE, close) & anyc,
+                                      cfg.get('fill_min', 60) if i == biggest else 12,
+                                      cfg.get('fill_hole', 12) if i == biggest else cfg.get('wash_hole', 150)),
+                         cfg.get('fill_thick', 2.5) if i == biggest else 1.5) for i, cm in enumerate(classes)]
+        allc = np.zeros_like(fmask)
+        for cm in classes:
+            allc |= cm
+        amt5 = cv2.GaussianBlur(V.od(ink).sum(-1), (0, 0), 0.5)
+        for i, cm in enumerate(classes):
+            if not cm.any():
+                continue
+            # the edge sits where the rim is half as dark as it gets
+            dt = cv2.distanceTransform(cm.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+            rim = float(np.median(amt5[cm & (dt >= 1) & (dt <= 3)])) if (cm & (dt <= 3)).any() else 0.3
+            level = max(cfg.get('fill_t', 0.16), 0.5 * rim)
+            near = cv2.dilate(cm.astype(np.uint8), V.disk(2)).astype(bool) & ~(allc & ~cm)
+            field = np.where(dt > cfg.get('snap_depth', 1.0), 10.0, np.where(near, amt5, 0.0)).astype(np.float32)
+            cm2 = V.clean_mask(field > level, cfg.get('fill_min', 60) if i == biggest else 12,
+                               cfg.get('fill_hole', 12) if i == biggest else cfg.get('wash_hole', 150))
+            if not cm2.any():
+                continue
+            prof = V.profile(cm2, ink)
+            ef = np.minimum(np.where(cm2 | (field > level), field, 0.0), 2 * level)
+            ef = cv2.GaussianBlur(ef.astype(np.float32), (0, 0), cfg.get('fill_soft', 0.7))
+            d = V.outline(ef, level=level, eps=cfg.get('fill_eps', 0.1), corner_deg=cfg.get('corner', 55))
+            df, body = V.shaded(f'F{i}', d, prof, cfg.get('blur', 0.2))
+            fdefs.append(df)
+            fill_bodies.append(body)
+            fill_core |= cv2.erode(cm2.astype(np.uint8), V.disk(2)).astype(bool)
+            ring = cv2.dilate(cm2.astype(np.uint8), V.disk(2)) - cv2.erode(cm2.astype(np.uint8), V.disk(2))
+            edge_band |= ring.astype(bool)
+            data['fills'].append({'ink': names[i], 'area': int(cm2.sum()), 'edge': round(level, 3),
+                                  'profile': [[round(b, 2), V.hexc(c)] for b, c in prof]})
+        defs.extend(fdefs)
+        fills_svg = f'<g id="fills" style="mix-blend-mode:multiply">{"".join(fill_bodies)}</g>'
+        fr = V.render(V.svg_doc(white + '<defs>' + defs[0] + ''.join(fdefs) + '</defs>' + ''.join(fill_bodies)),
+                      background='white')
+    else:
+        fr = np.ones_like(base)
+    base2 = base1 * fr
+
+
+    # lines: thin ink the fills leave unexplained; a second, fainter pass
+    # ('line_t2') is there for a map that needs it, but mostly traces grain
+    paths, stats = [], []
+    base3 = base2
+    for t_line in [t for t in (cfg.get('line_t', 0.14), cfg.get('line_t2')) if t]:
+        resid = V.ink_of(src_nt, base3)
+        pp, st_ = trace_lines(resid, edge_band, fill_core, t_line, cfg)
+        if not pp:
+            continue
+        paths += pp
+        stats.append(st_)
+        lr = V.render(V.svg_doc(white + ''.join(pp)), background='white')
+        base3 = base3 * lr
+    lines_svg = f'<g id="lines" style="mix-blend-mode:multiply">{"".join(paths)}</g>' if paths else ''
+    data['lines'] = stats
+
+    # patches: wherever the drawing so far is still visibly off (a pale pool in a
+    # dark fill, a thin river the line passes missed), the source's own colour
+    patch_svg, pp, pst = patches(src_nt, base3, cfg)
+    data['patches'] = pst
+
+    sym_svg = f'<g id="symbols" style="mix-blend-mode:multiply">{symbols}</g>' if symbols else ''
+    text_svg = f'<g id="text" style="mix-blend-mode:multiply">{"".join(texts)}</g>' if texts else ''
+    inner = (f'<defs>{"".join(defs)}</defs>'
+             f'<image id="paper" href="paper.png" width="512" height="512"/>'
+             f'{frame}{light_svg}{fills_svg}{lines_svg}{patch_svg}{leader_svg}{sym_svg}{icon_svg}{text_svg}')
+    data['svg'] = V.svg_doc(inner, extra=f' data-map="{key}"')
+    return data
+
+
+# ---------------------------------------------------------------------------
+# review: original against vector, one page.
+# ---------------------------------------------------------------------------
+
+def cmd_review(a):
+    cfg_all = load_maps_json()
+    maps_dir = os.path.join(a.build, 'maps')
+    base_dir = os.path.join(a.build, 'base')
+    out = os.path.join(a.build, 'review')
+    os.makedirs(out, exist_ok=True)
+    fams = json.load(open(os.path.join(base_dir, 'families.json')))
+    items = []
+    Image.open(os.path.join(base_dir, 'paper.png')).save(os.path.join(out, 'paper.png'))
+    for key, c in cfg_all['maps'].items():
+        jp = os.path.join(maps_dir, key + '.json')
+        if not os.path.exists(jp):
+            continue
+        d = json.load(open(jp, encoding='utf-8'))
+        Image.open(os.path.join(a.raw, key + '.png')).convert('RGB').save(os.path.join(out, f'{key}-game.png'))
+        svg = open(os.path.join(maps_dir, key + '.svg'), encoding='utf-8').read()
+        with open(os.path.join(out, f'{key}.svg'), 'w', encoding='utf-8') as fo:
+            fo.write(svg)
+        # the drawing goes in the page itself: a page opened from disk may not
+        # fetch files beside it
+        items.append({'key': key, 'name': c.get('name', key), 'note': c.get('note', ''), 'metrics': d['metrics'],
+                      'kb': d['bytes'] // 1024, 'labels': len(d.get('labels', [])),
+                      'leaders': d.get('leaders', 0), 'icons': len(d.get('icons', [])),
+                      'fills': len(d.get('fills', [])), 'family': d['family'], 'svg': svg})
+    tpl = open(os.path.join(HERE, 'review.html'), encoding='utf-8').read()
+    page = tpl.replace('/*MAPS*/[]', json.dumps(items, ensure_ascii=False).replace('</', '<\\/'))
+    with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as fo:
+        fo.write(page)
+    print('review page:', os.path.join(out, 'index.html'), f'({len(items)} maps)')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('cmd', choices=['base', 'boxes', 'map', 'review', 'all'])
+    ap.add_argument('keys', nargs='*')
+    ap.add_argument('--build', default=os.path.join(HERE, 'build'))
+    ap.add_argument('--raw', default=None)
+    a = ap.parse_args()
+    a.raw = a.raw or os.path.join(a.build, 'raw')
+    if a.cmd in ('base', 'all'):
+        cmd_base(a)
+    if a.cmd == 'boxes':
+        cmd_boxes(a)
+    if a.cmd in ('map', 'all'):
+        cmd_map(a)
+    if a.cmd in ('review', 'all'):
+        cmd_review(a)
+
+
+if __name__ == '__main__':
+    main()

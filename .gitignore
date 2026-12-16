@@ -38,3 +38,8 @@ luac.out
 *.i*86
 *.x86_64
 *.hex
+
+# tools/vector: build output and its Python environment
+tools/vector/build/
+tools/vector/.venv/
+__pycache__/
