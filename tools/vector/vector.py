@@ -105,6 +105,17 @@ def render(svg, size=SIZE, resources=None, background=None):
     return a[..., :3]
 
 
+def render_window(inner, x0, y0, w, h, up=4):
+    """An SVG fragment drawn over white in the w x h window at (x0, y0), at 'up'
+    times and averaged back down to pixels: RGB 0..1, h x w."""
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w * up}" height="{h * up}" '
+           f'viewBox="{x0} {y0} {w} {h}"><rect x="{x0}" y="{y0}" width="{w}" height="{h}" fill="white"/>'
+           f'{inner}</svg>')
+    png = bytes(resvg_py.svg_to_bytes(svg_string=svg))
+    a = np.asarray(Image.open(io.BytesIO(png)).convert('RGB')).astype(np.float32) / 255
+    return a.reshape(h, up, w, up, 3).mean((1, 3))
+
+
 def svg_doc(inner, size=SIZE, extra=''):
     return ('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
             f'viewBox="0 0 {SIZE} {SIZE}" width="{size}" height="{size}"{extra}>{inner}</svg>')

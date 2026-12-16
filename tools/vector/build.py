@@ -1,6 +1,6 @@
 """UberMap - build vector zone maps.  See tools/vector/README.md.
 
-    python tools/vector/build.py base             families, paper, frame, compass
+    python tools/vector/build.py base             families, paper, frame, compass, ribbon
     python tools/vector/build.py boxes KEY...     where text seems to be, to write labels from
     python tools/vector/build.py map [KEY...]     vector maps (default: every map in maps.json)
     python tools/vector/build.py review           the side-by-side review page
@@ -24,12 +24,14 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vector as V  # noqa: E402
+import components as C  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEEDS = {'city': '245_0'}        # a map whose frame stands for its family
 COMPASS_SPOTS = [(380, 368), (28, 368)]  # where the main family's compass sits, top-left of its box
 COMPASS_BOX = (102, 110)
-BANNER_ZONE = {'main': (110, 36, 402, 100)}
+# where most of a family's maps put the title ribbon, so its median paper keeps a ghost of it
+BANNER_ZONE = {'main': (110, 36, 402, 100), 'city': (110, 36, 430, 100)}
 
 
 def load_maps_json():
@@ -51,6 +53,12 @@ def erase(src, base, mask, r=2):
     the paper and the grid under a word or a leader stay as they are."""
     ratio = np.clip(src / np.maximum(base, 1e-3), 0, 1.5) / 1.5
     return np.clip(inpaint(ratio, mask, r) * 1.5 * base, 0, 1)
+
+
+def footprint(drawn, r=1):
+    """Where a part drawn over white (a compass, a ribbon) puts any ink, a pixel
+    wider all round."""
+    return cv2.dilate((V.od(drawn).sum(-1) > 0.05).astype(np.uint8), V.disk(r))
 
 
 def inpaint(img, mask, r=3):
@@ -207,17 +215,20 @@ def cmd_base(a):
     with open(os.path.join(out, 'frame.svg.part'), 'w', encoding='utf-8') as fo:
         fo.write(open(os.path.join(out, 'frame-city.svg.part'), encoding='utf-8').read())
 
-    # the compass as a symbol, traced from the main template over its own bare paper
-    paper = V.load_rgb(os.path.join(out, 'paper-main.png'))
-    ratio = V.ink_of(T["main"], paper)
-    reg = np.zeros((V.SIZE, V.SIZE), bool)
-    reg[cy - 6:cy + ch + 6, cx - 6:cx + cw + 6] = True
-    comp = compass_symbol(ratio, reg)
+    # the compass and the title ribbon: standard parts, drawn from geometry and
+    # fitted to the main family, over its bare paper and frame
+    white = '<rect width="512" height="512" fill="white"/>'
+    frame_f = V.render(V.svg_doc(white + open(os.path.join(out, 'frame.svg.part'), encoding='utf-8').read()
+                                 .replace('mix-blend-mode:multiply', '')), background='white')
+    base_main = V.load_rgb(os.path.join(out, 'paper-main.png')) * frame_f
+    cp, ink, fill = fit_compass(V.ink_of(T['main'], base_main))
     with open(os.path.join(out, 'compass.svg.part'), 'w', encoding='utf-8') as fo:
-        fo.write(comp)
+        fo.write(C.compass_svg(cp, V.hexc(ink), V.hexc(fill)))
+    cp['ink'], cp['fill'] = V.hexc(ink), V.hexc(fill)
+    ribbon = fit_ribbon(raw, groups['main'], base_main)
     with open(os.path.join(out, 'families.json'), 'w') as fo:
         json.dump({'families': families, 'map_family': fam, 'compass_spot': spot,
-                   'compass_origin': COMPASS_SPOTS[0]}, fo, indent=1)
+                   'compass_origin': COMPASS_SPOTS[0], 'compass': cp, 'ribbon': ribbon}, fo, indent=1)
 
 
 def clean_paper(out, T, reach=48):
@@ -256,24 +267,137 @@ def clean_paper(out, T, reach=48):
     return ''
 
 
-def compass_symbol(ratio, region):
-    """The compass as nested shapes, darker inside lighter, at its spot in the
-    main template; placed elsewhere with a translate."""
-    amt = V.od(ratio).sum(-1) * region
-    amt = cv2.GaussianBlur(amt, (0, 0), 0.45)
-    levels = [0.10, 0.28, 0.55, 0.9]
-    parts = []
-    for i, lv in enumerate(levels):
-        m = amt >= lv
-        if m.sum() < 3:
-            break
-        hi = levels[i + 1] if i + 1 < len(levels) else 1e9
-        band = m & (amt < hi)
-        c = np.median(ratio[band if band.sum() > 3 else m], axis=0)
-        d = V.outline(amt, level=lv, up=6, eps=0.07, corner_deg=40, min_area=0.3)
-        if d:
-            parts.append(f'<path fill-rule="evenodd" fill="{V.hexc(c)}" d="{d}"/>')
-    return f'<g id="compass">{"".join(parts)}</g>'
+def _grey(o):
+    return V.hexc([np.exp(-o)] * 3)
+
+
+def _hue(ratio, sel):
+    """How the ink's density splits over red, green and blue where 'sel' is: a
+    colour of any strength is exp(-3 * od * hue)."""
+    d = V.od(ratio[sel]).sum(0)
+    return d / max(float(d.sum()), 1e-6)
+
+
+def fit_compass(ratio):
+    """The compass's measurements, fitted to the main template's compass: drawn
+    grey and compared by optical density over the compass and nothing near it.
+    Returns them, and the colours of its lines and of its points' dark halves."""
+    from scipy.optimize import minimize
+    P0 = dict(C.COMPASS)
+    cx, cy = P0['cx'], P0['cy']
+    x0, y0, n = int(cx) - 66, int(cy) - 72, 140
+    target = V.od(ratio[y0:y0 + n, x0:x0 + n]).mean(-1)
+    yy, xx = np.mgrid[0:n, 0:n]
+    px, py = xx + x0 + 0.5 - cx, yy + y0 + 0.5 - cy
+    # the rings, and a lane along each spike: north's is longer; south's stops
+    # short of the ruler's ticks under it
+    roi = ((np.hypot(px, py) < 34) | ((np.abs(px) < 7) & (py > -66) & (py < 52))
+           | ((np.abs(py) < 7) & (np.abs(px) < 54)))
+    keys = ['cx', 'cy', 'r_outer', 'w_outer', 'r_inner', 'w_inner', 'notch', 'w_point', 'spike_half', 'w_spike',
+            'tip_north', 'tip', 'diag_tip', 'diag_base', 'w_diag']
+
+    def unpack(v):
+        P = dict(P0)
+        P.update(zip(keys, (float(x) for x in v)))
+        return P, float(v[-2]), float(v[-1])
+
+    def draw(v):
+        P, oi, of = unpack(v)
+        return V.od(V.render_window(C.compass_svg(P, _grey(oi), _grey(of)), x0, y0, n, n)).mean(-1)
+
+    def loss(v):
+        P = unpack(v)[0]
+        if min(P[k] for k in keys if k.startswith('w_')) < 0.3:
+            return 1e3
+        return float(((draw(v) - target)[roi] ** 2).mean())
+    v0 = [P0[k] for k in keys] + [P0['od_ink'], P0['od_fill']]
+    e0 = loss(v0)
+    res = minimize(loss, v0, method='Powell', options={'maxiter': 6, 'xtol': 0.01, 'ftol': 1e-6})
+    P, oi, of = unpack(res.x)
+    hue = _hue(ratio[y0:y0 + n, x0:x0 + n], roi & (draw(res.x) > 0.3))
+    P = {k: round(v, 2) for k, v in P.items()}
+    P['od_ink'], P['od_fill'] = round(oi, 3), round(of, 3)
+    print(f'compass: fitted, error {e0:.4f} -> {res.fun:.4f}')
+    return P, np.exp(-3 * oi * hue), np.exp(-3 * of * hue)
+
+
+# the title ribbon's two ends as templates: what each looks like, and where in
+# it the band's outer top corner is
+_RIB_L, _RIB_R = (36, 6), (30, 6)
+
+
+def ribbon_templates(R):
+    width = 300
+    g = C.ribbon_svg(40, 10, width, R, _grey(1.2), _grey(0.6), _grey(0.2))
+    od = V.od(V.render(V.svg_doc('<rect width="512" height="512" fill="white"/>' + g),
+                       background='white')).sum(-1).astype(np.float32)
+    L = od[10 - _RIB_L[1]:10 + 50, 40 - _RIB_L[0]:40 + 30]
+    Rt = od[10 - _RIB_R[1]:10 + 50, 40 + width - _RIB_R[0]:40 + width + 36]
+    return L, Rt
+
+
+def find_ribbon(odm, tpl, min_score=0.5):
+    """Where a map's title ribbon is, from its ink as summed OD: the band's outer
+    top-left corner, its width to the top-right one, and how well the worse of
+    its two ends matched.  None if it has none."""
+    L, Rt = tpl
+    r = cv2.matchTemplate(odm, L, cv2.TM_CCOEFF_NORMED)
+    _, sl, _, (mx, my) = cv2.minMaxLoc(r)
+    if sl < min_score:
+        return None
+    ya = max(0, my - 2)
+    xa = mx + L.shape[1] + 30
+    band = odm[ya:my + Rt.shape[0] + 2, xa:]
+    if band.shape[1] < Rt.shape[1] or band.shape[0] < Rt.shape[0]:
+        return None
+    rr = cv2.matchTemplate(band, Rt, cv2.TM_CCOEFF_NORMED)
+    _, sr, _, (qx, qy) = cv2.minMaxLoc(rr)
+    if sr < min_score:
+        return None
+    x, y = mx + _RIB_L[0], my + _RIB_L[1]
+    return x, y, xa + qx + _RIB_R[0] - x, round(float(min(sl, sr)), 3)
+
+
+def fit_ribbon(raw, keys, base):
+    """The ribbon's line weights and colours, fitted to the median of its left
+    end over every map that has one (the right end is the same, mirrored)."""
+    from scipy.optimize import minimize
+    R = dict(C.RIBBON)
+    tpl = ribbon_templates(R)
+    X0, Y0, W, H = -40, -10, 76, 62
+    ends, widths = [], []
+    for k in keys:
+        ratio = V.ink_of(V.load_rgb(os.path.join(raw, k + '.png')), base)
+        f = find_ribbon(V.od(ratio).sum(-1).astype(np.float32), tpl, 0.6)
+        if f is None or f[0] + X0 < 0 or f[1] + Y0 < 0:
+            continue
+        x, y, w, _ = f
+        ends.append(ratio[y + Y0:y + Y0 + H, x + X0:x + X0 + W])
+        widths.append(w)
+    med = np.median(np.array(ends), 0)
+    target = V.od(med).mean(-1)
+
+    def draw(v):
+        Q = {'w_dark': v[0], 'w_light': v[1]}
+        g = C.ribbon_svg(v[5], v[6], 177, Q, _grey(v[2]), _grey(v[3]), _grey(v[4]))
+        return V.od(V.render_window(g, X0, Y0, W, H)).mean(-1)
+
+    def loss(v):
+        if min(v[0], v[1]) < 0.3:
+            return 1e3
+        return float(((draw(v) - target) ** 2).mean())
+    v0 = [R['w_dark'], R['w_light'], 0.4, 0.2, 0.1, 0.0, 0.0]
+    e0 = loss(v0)
+    res = minimize(loss, v0, method='Powell', options={'maxiter': 6, 'xtol': 0.01, 'ftol': 1e-7})
+    v = [float(t) for t in res.x]
+    hue = _hue(med, draw(res.x) > 0.25)
+    out = {'w_dark': round(v[0], 2), 'w_light': round(v[1], 2), 'dx': round(v[5], 2), 'dy': round(v[6], 2),
+           'dark': V.hexc(np.exp(-3 * v[2] * hue)), 'light': V.hexc(np.exp(-3 * v[3] * hue)),
+           'shade': V.hexc(np.exp(-3 * v[4] * hue)), 'maps': len(ends),
+           'widths': [int(min(widths)), int(max(widths))]}
+    print(f'ribbon: on {len(ends)} of {len(keys)} maps, {out["widths"][0]}-{out["widths"][1]} wide; '
+          f'fitted, error {e0:.4f} -> {res.fun:.4f}')
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -758,13 +882,31 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     symbols = ''
     if sc > 0.5:
         dx, dy = px - ox, py - oy
-        defs.append(compass.replace('<g id="compass">', '<g id="compass-sym">'))
+        defs.append(compass.replace('<g id="compass"', '<g id="compass-sym"', 1))
         symbols = f'<use href="#compass-sym" transform="translate({dx} {dy})"/>'
         shifted = np.ones_like(sym_f)
         ys, xs = slice(max(0, dy), min(512, 512 + dy)), slice(max(0, dx), min(512, 512 + dx))
         shifted[ys, xs] = sym_f[max(0, -dy):512 - max(0, dy), max(0, -dx):512 - max(0, dx)]
         base = base * shifted
+        # what the drawn compass leaves of the painted one is nothing to trace
+        src = erase(src, base, footprint(shifted))
         data['compass'] = {'x': dx, 'y': dy, 'score': round(sc, 3)}
+
+    # the title ribbon: the standard one, its band stretched to this map's
+    rib = fams.get('ribbon')
+    found = find_ribbon(ink0, ribbon_templates(rib), 0.55) if rib and cfg.get('ribbon', True) else None
+    if found:
+        x, y, width, sc = found
+        x, y = x + rib['dx'], y + rib['dy']
+        g = C.ribbon_svg(x, y, width, rib, rib['dark'], rib['light'], rib['shade'], gid='ribbon')
+        symbols += g
+        rf = V.render(V.svg_doc(white + g), background='white')
+        base = base * rf
+        # the game's ends are only nearly mirror images: a wider margin round them
+        ends = V.render(V.svg_doc(white + C.ribbon_svg(x, y, width, rib, '#000', '#000', '#000', band=False)),
+                        background='white')
+        src = erase(src, base, footprint(rf) | footprint(ends, 3))
+        data['ribbon'] = {'x': round(x, 2), 'y': round(y, 2), 'width': width, 'score': sc}
 
     # icons: traced in flat colour, then taken out of the picture
     icons = find_icons(src, base, cfg) if cfg.get('icons', True) else []
@@ -850,6 +992,13 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     rm = cv2.dilate((tmask > 0.08).astype(np.uint8), np.ones((3, 3), np.uint8))
     for x0, y0, x1, y1 in cfg.get('erase', []):
         rm[y0:y1, x0:x1] = 1
+    if 'ribbon' in data:
+        # inside the ribbon's band is the title and nothing else: whatever of
+        # the painted title the fitted one leaves (a J's tail) goes too
+        r = data['ribbon']
+        side, top, bottom = C.RIBBON_INSIDE
+        rm[int(np.ceil(r['y'] + top)):int(r['y'] + bottom),
+           int(np.ceil(r['x'] + side)):int(r['x'] + r['width'] - side)] = 1
     src_nt = erase(src, base, rm) if rm.any() else src
 
     # leaders: a label's line to what it names, found from the label, drawn

@@ -123,7 +123,7 @@
 const MAPS = /*MAPS*/[];
 const LAYERS = [
   ['paper', 'Paper'], ['frame', 'Frame'], ['light', 'Light'], ['fills', 'Fills'], ['lines', 'Lines'],
-  ['patches', 'Patches'], ['leaders', 'Leaders'], ['symbols', 'Compass'], ['icons', 'Icons'], ['text', 'Text']
+  ['patches', 'Patches'], ['leaders', 'Leaders'], ['symbols', 'Compass'], ['ribbon', 'Ribbon'], ['icons', 'Icons'], ['text', 'Text']
 ];
 const KEY = 'ubermap-vector-review';
 const store = JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -294,7 +294,13 @@ $('#copy').onclick = async () => {
   catch { $('#notes').value = text; $('#copied').textContent = 'Could not copy: the text is in the notes box.'; }
 };
 addEventListener('resize', place);
-pick(0);
+// index.html#89_0 opens that map; #89_0/side (or /orig, /vec) in that mode
+const [hk, hm] = decodeURIComponent(location.hash.slice(1)).split('/');
+if (hm && document.querySelector(`#modes button[data-m="${hm}"]`)) {
+  mode = hm;
+  document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === hm));
+}
+pick(Math.max(0, MAPS.findIndex(m => m.key === hk)));
 </script>
 </body>
 </html>
