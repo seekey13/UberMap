@@ -123,7 +123,7 @@
 const MAPS = /*MAPS*/[];
 const LAYERS = [
   ['paper', 'Paper'], ['frame', 'Frame'], ['light', 'Light'], ['fills', 'Fills'], ['lines', 'Lines'],
-  ['patches', 'Patches'], ['leaders', 'Leaders'], ['symbols', 'Compass'], ['ribbon', 'Ribbon'], ['icons', 'Icons'], ['text', 'Text']
+  ['patches', 'Patches'], ['leaders', 'Leaders'], ['arrows', 'Arrows'], ['symbols', 'Compass'], ['ribbon', 'Ribbon'], ['icons', 'Icons'], ['text', 'Text']
 ];
 const KEY = 'ubermap-vector-review';
 const store = JSON.parse(localStorage.getItem(KEY) || '{}');
@@ -152,7 +152,7 @@ function side() {
   const mt = m.metrics;
   const rows = [
     ['Colour difference, mean (ΔE)', mt.de_mean], ['… over the drawn parts', mt.de_content], ['… 95th percentile', mt.de_p95],
-    ['SVG size', m.kb + ' KB'], ['Labels', m.labels], ['Leaders', m.leaders], ['Icons', m.icons], ['Fills', m.fills]
+    ['SVG size', m.kb + ' KB'], ['Labels', m.labels], ['Leaders', m.leaders], ['Arrows', m.arrows], ['Icons', m.icons], ['Fills', m.fills]
   ];
   $('#t-metrics').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
   const s = store[m.key] || {};

@@ -1,6 +1,7 @@
 """Standard parts every map shares, drawn from plain geometry rather than
-traced: the compass (circles and triangles) and the title ribbon (one end
-piece, mirrored, with a middle that stretches to the title's width).
+traced: the compass (circles and triangles), the title ribbon (one end
+piece, mirrored, with a middle that stretches to the title's width) and the
+arrow that points off the map at an exit (one head, on a shaft of any length).
 
 Each is a function from its measurements to SVG.  The measurements are fitted
 to the game's own maps by build.py ('base'), so the parts sit where the game
@@ -182,3 +183,37 @@ def ribbon_svg(x, y, width, P, dark, light, shade, gid=None, band=True):
                                                                               ('dark', by['dark'])))
     ident = f' id="{gid}"' if gid else ''
     return f'<g{ident} transform="translate({_f(x)} {_f(y)})">{shades}{paths}</g>'
+
+
+# ---------------------------------------------------------------------------
+# Exit arrow.
+# ---------------------------------------------------------------------------
+
+# One head for every arrow, in units of the map's pixels, pointing along +x
+# with its tip at the origin: 'head' from the tip to the middle of its back,
+# 'half' across from the axis to either back corner, and 'barb' how far those
+# corners sweep back past the middle.  The shaft runs from the tail to the
+# head, 'w_shaft' wide.  Measured on 39 maps' arrows, which agree within a fifth
+# of a pixel: the game draws one arrow everywhere (see fit_arrow_shape).
+ARROW = {'head': 8.06, 'half': 2.93, 'barb': 1.18, 'w_shaft': 1.92, 'od': 0.477}
+
+
+def arrow_head(P, hid='arrow-head'):
+    """The head as one shape, for <defs>: every arrow on a map uses it."""
+    L, h, b = P['head'], P['half'], P['barb']
+    return (f'<path id="{hid}" d="M0 0L{_f(-L - b)} {_f(-h)}L{_f(-L)} 0L{_f(-L - b)} {_f(h)}Z"/>')
+
+
+def arrow_svg(tip, tail, P, colour, hid='arrow-head'):
+    """An arrow from 'tail' to 'tip' in one colour: the shared head, turned and
+    placed at the tip, and a straight shaft back to the tail."""
+    tip, tail = np.asarray(tip, float), np.asarray(tail, float)
+    d = tip - tail
+    length = float(np.hypot(*d))
+    deg = math.degrees(math.atan2(d[1], d[0]))
+    shaft = ''
+    if length > P['head']:
+        shaft = (f'<path d="M{_f(-length)} 0H{_f(-P["head"])}" fill="none" stroke="{colour}" '
+                 f'stroke-width="{_f(P["w_shaft"])}" stroke-linecap="round"/>')
+    return (f'<g transform="translate({_f(tip[0])} {_f(tip[1])}) rotate({_f(deg)})" fill="{colour}">'
+            f'<use href="#{hid}"/>{shaft}</g>')

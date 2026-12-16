@@ -1,6 +1,6 @@
 """UberMap - build vector zone maps.  See tools/vector/README.md.
 
-    python tools/vector/build.py base             families, paper, frame, compass, ribbon
+    python tools/vector/build.py base             families, paper, frame, compass, ribbon, arrow
     python tools/vector/build.py boxes KEY...     where text seems to be, to write labels from
     python tools/vector/build.py map [KEY...]     vector maps (default: every map in maps.json)
     python tools/vector/build.py review           the side-by-side review page
@@ -12,6 +12,7 @@ writes everything under build/.  --build names another folder.
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -226,9 +227,18 @@ def cmd_base(a):
         fo.write(C.compass_svg(cp, V.hexc(ink), V.hexc(fill)))
     cp['ink'], cp['fill'] = V.hexc(ink), V.hexc(fill)
     ribbon = fit_ribbon(raw, groups['main'], base_main)
+    # the exit arrow, from every fourth main map (more gives the same answer),
+    # with the compass's points out of the way
+    def compass_of(k):
+        if spot.get(k, -1) < 0:
+            return []
+        x, y = COMPASS_SPOTS[spot[k]]
+        return [(x - 6, y - 6, x + cw + 6, y + ch + 6)]
+    arrow = fit_arrow_shape(raw, groups['main'][::4], base_main, compass_of)
     with open(os.path.join(out, 'families.json'), 'w') as fo:
         json.dump({'families': families, 'map_family': fam, 'compass_spot': spot,
-                   'compass_origin': COMPASS_SPOTS[0], 'compass': cp, 'ribbon': ribbon}, fo, indent=1)
+                   'compass_origin': COMPASS_SPOTS[0], 'compass': cp, 'ribbon': ribbon, 'arrow': arrow}, fo,
+                  indent=1)
 
 
 def clean_paper(out, T, reach=48):
@@ -398,6 +408,231 @@ def fit_ribbon(raw, keys, base):
     print(f'ribbon: on {len(ends)} of {len(keys)} maps, {out["widths"][0]}-{out["widths"][1]} wide; '
           f'fitted, error {e0:.4f} -> {res.fun:.4f}')
     return out
+
+
+# ---------------------------------------------------------------------------
+# Exit arrows: one head on a straight shaft, pointing any way, in any ink.
+# ---------------------------------------------------------------------------
+
+ARROW_STEP = 5      # degrees between the turns an arrow is looked for at
+ARROW_R = 10        # half the side of the window it is looked for with
+
+
+def _at(img, p):
+    """img at the point p in map units, where a pixel's centre is at +0.5."""
+    return _bilinear(img, p[0] - 0.5, p[1] - 0.5)
+
+
+def arrow_templates(A):
+    """The arrow's head and the start of its shaft, drawn grey at every
+    ARROW_STEP degrees: (its direction, its summed OD, where its tip is)."""
+    out = []
+    n = 2 * ARROW_R + 1
+    for deg in range(0, 360, ARROW_STEP):
+        u = np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+        tip = 50 + u * A['head'] / 2
+        g = f'<defs>{C.arrow_head(A)}</defs>' + C.arrow_svg(tip, tip - u * (A['head'] + 7), A, _grey(A['od']))
+        od = V.od(V.render_window(g, 50 - ARROW_R, 50 - ARROW_R, n, n)).sum(-1).astype(np.float32)
+        out.append((u, od, tip - (50 - ARROW_R)))
+    return out
+
+
+def arrow_candidates(odm, tpls, min_score):
+    """Where something like the arrow's head is, best first: (score, tip, direction)."""
+    best = arg = None
+    for i, (_, T, _) in enumerate(tpls):
+        r = cv2.matchTemplate(odm, T, cv2.TM_CCOEFF_NORMED)
+        if best is None:
+            best, arg = r, np.zeros(r.shape, np.int32)
+        else:
+            m = r > best
+            best = np.where(m, r, best)
+            arg[m] = i
+    peak = (best >= cv2.dilate(best, np.ones((5, 5), np.uint8))) & (best > min_score)
+    ys, xs = np.nonzero(peak)
+    out = [(float(best[y, x]), np.array([x, y], float) + tpls[arg[y, x]][2], tpls[arg[y, x]][0])
+           for y, x in zip(ys, xs)]
+    return sorted(out, key=lambda c: -c[0])
+
+
+def _across(odm, p, n, reach):
+    """The ink summed along a line through p, 'reach' either way along n: how
+    wide a stroke is there, times its ink."""
+    return 0.5 * sum(_at(odm, p + n * o) for o in np.arange(-reach, reach + 0.01, 0.5))
+
+
+def _arrow_head(odm, tip, u, A):
+    """Whether a head is really there, at 'tip' pointing along u: ink on its
+    axis, as wide near its back as the head is there, only as wide as the
+    shaft behind it, and none in front of the tip.  A shaft's bare end, a thick
+    line or a blot fails.  Widths are measured across, not at points, so a
+    direction a few degrees out (the templates' step) still passes.  Returns
+    the ink on its axis, or None."""
+    n = np.array([-u[1], u[0]])
+    L, h, b, w = A['head'], A['half'], A['barb'], A['w_shaft']
+    axis = float(np.median([_at(odm, tip - u * t) for t in np.linspace(1.5, L, 6)]))
+    if axis < 0.3:
+        return None
+    t = 0.85 * L
+    head = _across(odm, tip - u * t, n, h + 1) / axis
+    shaft = _across(odm, tip - u * (L + b + 3), n, h + 1) / axis
+    front = _at(odm, tip + u * 2.5)
+    if head < 0.7 * 2 * h * t / (L + b) or shaft > 1.6 * w or front > 0.35 * axis:
+        return None
+    return axis
+
+
+def _seg_dist(p, a, b):
+    """How far the point p is from the segment a-b."""
+    ab = b - a
+    t = min(max(float((p - a) @ ab) / max(float(ab @ ab), 1e-9), 0.0), 1.0)
+    return float(np.hypot(*(p - a - t * ab)))
+
+
+def _hue_at(od3, p):
+    """How the ink's density at p splits over red, green and blue."""
+    c = np.array([_at(od3[..., k], p) for k in range(3)])
+    return c / max(float(c.sum()), 1e-6)
+
+
+def _arrow_shaft(od3, tip, u, A, hue, keep, gap=2.5, most=200):
+    """Where an arrow's shaft ends: followed back from its head half a pixel at
+    a time, re-centred on its ink and re-aimed from the tip, for as long as that
+    ink keeps the head's colour (a street the arrow carries on is not its
+    shaft), across gaps of up to 'gap'."""
+    odm = od3.sum(-1)
+    tol = 0.2
+    cur = good = tip - u * A['head']
+    d, miss, t = -u, 0.0, 0.0
+    while t < most:
+        t += 0.5
+        n = np.array([-d[1], d[0]])
+        q = cur + d * 0.5
+        v, o = max((_at(odm, q + n * o), o) for o in np.arange(-1.0, 1.01, 0.25))
+        if v >= keep and np.abs(_hue_at(od3, q + n * o) - hue).sum() < tol:
+            cur = good = q + n * o * 0.5
+            miss = 0.0
+            d = _unit(good - tip)
+        else:
+            cur, miss = q, miss + 0.5
+            if miss > gap:
+                break
+    return good
+
+
+ARROW_SHAPE = ('head', 'half', 'barb', 'w_shaft')
+
+
+def fit_arrow(od1, tip, tail, A, shape=False):
+    """An arrow's tip, tail and ink fitted to the picture's mean OD, drawn grey
+    and compared over its own lane (a line crossing it counts for little).
+    shape=True fits the head and shaft's measurements as well.  Returns
+    (measurements, tip, tail, its OD, the error, the lane, the drawing)."""
+    from scipy.optimize import minimize
+    tip, tail = np.asarray(tip, float), np.asarray(tail, float)
+    u = _unit(tip - tail)
+    m = A['head'] + A['half'] + 4
+    x0 = int(max(0, math.floor(min(tip[0], tail[0]) - m)))
+    y0 = int(max(0, math.floor(min(tip[1], tail[1]) - m)))
+    x1 = int(min(V.SIZE, math.ceil(max(tip[0], tail[0]) + m)))
+    y1 = int(min(V.SIZE, math.ceil(max(tip[1], tail[1]) + m)))
+    target = od1[y0:y1, x0:x1]
+    yy, xx = np.mgrid[y0:y1, x0:x1] + 0.5
+    a, b = tail - u * 2, tip + u * 2
+    ab = b - a
+    t = np.clip(((xx - a[0]) * ab[0] + (yy - a[1]) * ab[1]) / float(ab @ ab), 0, 1)
+    lane = np.hypot(xx - a[0] - t * ab[0], yy - a[1] - t * ab[1]) <= A['half'] + 2
+    keys = ['tx', 'ty', 'deg', 'len', 'od'] + (list(ARROW_SHAPE) if shape else [])
+
+    def unpack(v):
+        Q = dict(A)
+        Q.update({k: float(x) for k, x in zip(keys[5:], v[5:])})
+        w = np.array([math.cos(math.radians(v[2])), math.sin(math.radians(v[2]))])
+        p = np.array([v[0], v[1]])
+        return Q, p, p - w * v[3], float(v[4])
+
+    def draw(v):
+        Q, p, q, o = unpack(v)
+        g = f'<defs>{C.arrow_head(Q)}</defs>' + C.arrow_svg(p, q, Q, _grey(o))
+        return V.od(V.render_window(g, x0, y0, x1 - x0, y1 - y0)).mean(-1)
+
+    def loss(v):
+        Q = unpack(v)[0]
+        if min(Q['half'], Q['w_shaft'], Q['head']) < 0.3 or Q['barb'] < -1 or v[3] < Q['head']:
+            return 1e3
+        return float(np.minimum((draw(v) - target) ** 2, 0.09)[lane].mean())
+    v0 = [tip[0], tip[1], math.degrees(math.atan2(u[1], u[0])), float(np.hypot(*(tip - tail))), A['od']]
+    v0 += [A[k] for k in ARROW_SHAPE] if shape else []
+    res = minimize(loss, v0, method='Powell', options={'maxiter': 4, 'xtol': 0.01, 'ftol': 1e-6})
+    Q, p, q, o = unpack(res.x)
+    return Q, p, q, o, float(res.fun), (y0, x0, lane), draw(res.x)
+
+
+def fit_arrow_shape(raw, keys, base, hide=None, most=40):
+    """The arrow's measurements, from the game's own: the clearest arrow of each
+    map that points straight up, down, left or right (so no turn blurs it),
+    each fitted head and shaft alike, and the median of every measurement over
+    the best 'most' of them.  hide(key) gives boxes to leave out (a compass)."""
+    A = dict(C.ARROW)
+    tpls = [t for t in arrow_templates(A) if np.abs(t[0]).max() > 0.999]
+    found = []
+    for k in keys:
+        ratio = V.ink_of(V.load_rgb(os.path.join(raw, k + '.png')), base)
+        for x0, y0, x1, y1 in (hide(k) if hide else []):
+            ratio[y0:y1, x0:x1] = 1
+        got = find_arrows(ratio, A, {'arrow_score': 0.85}, tpls)
+        if got:
+            found.append((got[0]['score'], k, got[0], V.od(ratio).mean(-1)))
+    found = sorted(found, key=lambda f: -f[0])[:most]
+    fits = []
+    for _, k, ar, od1 in found:
+        Q, p, q, o, err, _, _ = fit_arrow(od1, ar['tip'], ar['tail'], A, shape=True)
+        fits.append([Q[s] for s in ARROW_SHAPE] + [o, err])
+    if not fits:
+        print(f'arrow: none found on {len(keys)} maps; keeping the measured one')
+        return dict(C.ARROW)
+    fits = np.array(fits)
+    out = {s: round(float(np.median(fits[:, i])), 2) for i, s in enumerate(ARROW_SHAPE)}
+    out['od'] = round(float(np.median(fits[:, len(ARROW_SHAPE)])), 3)
+    spread = {s: round(float(np.percentile(fits[:, i], 75) - np.percentile(fits[:, i], 25)), 2)
+              for i, s in enumerate(ARROW_SHAPE)}
+    print(f'arrow: {len(found)} of the arrows on {len(keys)} maps fitted: {out}; spread (IQR) {spread}, '
+          f'error {np.median(fits[:, -1]):.4f}')
+    out['maps'] = len(found)
+    return out
+
+
+def find_arrows(ratio, A, cfg, tpls=None, avoid=()):
+    """The arrows on a map: each head the templates find that passes for one,
+    its shaft followed back to where its colour ends, then the two fitted.  A
+    head in one of the 'avoid' boxes (a label's) is a letter, not an arrow.
+    Returns, best first, dicts of tip, tail, OD, hue and score."""
+    od3 = V.od(ratio)
+    odm = od3.sum(-1).astype(np.float32)
+    od1 = od3.mean(-1)
+    tpls = tpls or arrow_templates(A)
+    found = []
+    for sc, tip, u in arrow_candidates(odm, tpls, cfg.get('arrow_score', 0.7)):
+        if any(_seg_dist(tip, f['tail'], f['tip']) < 3 for f in found):
+            continue
+        mid = tip - u * A['head'] / 2
+        if any(_box_dist(mid, b) == 0 for b in avoid):
+            continue
+        axis = _arrow_head(odm, tip, u, A)
+        if axis is None:
+            continue
+        hue = _hue_at(od3, tip - u * A['head'] * 0.6)
+        tail = _arrow_shaft(od3, tip, u, A, hue, cfg.get('arrow_keep', 0.2) * axis)
+        if np.hypot(*(tip - tail)) < A['head'] + cfg.get('arrow_shaft', 4):
+            continue
+        _, p, q, o, err, (y0, x0, lane), drawn = fit_arrow(od1, tip, tail, A)
+        # fitted, it must still be a head, and hold most of the ink there is
+        if 3 * o < 0.6 * axis or _arrow_head(odm, p, _unit(p - q), A) is None:
+            continue
+        dark = lane & (drawn > 0.5 * o)
+        hue = _hue(ratio[y0:y0 + lane.shape[0], x0:x0 + lane.shape[1]], dark) if dark.any() else hue
+        found.append({'tip': p, 'tail': q, 'od': o, 'hue': hue, 'score': sc, 'error': err})
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -908,6 +1143,53 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
         src = erase(src, base, footprint(rf) | footprint(ends, 3))
         data['ribbon'] = {'x': round(x, 2), 'y': round(y, 2), 'width': width, 'score': sc}
 
+    # exit arrows: the standard arrow, fitted to each one the map has and owned
+    # by the label nearest it (the place it leads to), then taken out of the
+    # picture so that nothing else (an icon, a leader, a line) traces it.  No
+    # head sits in a label's letters.
+    labs = cfg.get('labels', [])
+    sty = lambda lab: lab.get('style', 'roman')
+    named = {}
+    for i, lab in enumerate(labs):
+        g = lab.get('group') or f'#{i}'
+        if sty(lab) != 'caps':
+            named.setdefault(g, []).append(i)
+    A = fams.get('arrow', C.ARROW)
+    arrows = (find_arrows(V.ink_of(src, base), A, cfg, avoid=[lab['box'] for lab in labs])
+              if cfg.get('arrows', True) else [])
+    arrow_svg, owned = '', set()
+    data['arrows'] = []
+    if arrows:
+        parts = []
+        for ar in arrows:
+            col = V.hexc(np.exp(-3 * ar['od'] * ar['hue']))
+            parts.append(C.arrow_svg(ar['tip'], ar['tail'], A, col))
+            along = [ar['tail'] + (ar['tip'] - ar['tail']) * f for f in np.linspace(0, 1, 16)]
+            near = []
+            for g, idx in named.items():
+                bx = np.array([labs[i]['box'] for i in idx])
+                box = (bx[:, 0].min(), bx[:, 1].min(), bx[:, 2].max(), bx[:, 3].max())
+                near.append((min(_box_dist(p, box) for p in along), g))
+            dist, g = min(near) if near else (1e9, None)
+            to = ' '.join(labs[i]['text'] for i in named[g]) if dist <= cfg.get('arrow_reach', 40) else None
+            if to:
+                owned.add(g)
+            data['arrows'].append({'tip': [round(float(v), 2) for v in ar['tip']],
+                                   'tail': [round(float(v), 2) for v in ar['tail']], 'colour': col, 'to': to,
+                                   'score': round(ar['score'], 3)})
+        defs.append(C.arrow_head(A))
+        head = f'<defs>{C.arrow_head(A)}</defs>'
+        drawn = V.render(V.svg_doc(white + head + ''.join(parts)), background='white')
+        # and the specks paler than the paper the game's compression leaves
+        # round its coloured strokes, a little wider and past the tail
+        longer = ''.join(C.arrow_svg(ar['tip'], ar['tail'] - _unit(ar['tip'] - ar['tail']) * 4, A, '#000')
+                         for ar in arrows)
+        pale = footprint(V.render(V.svg_doc(white + head + longer), background='white'), 3).astype(bool)
+        pale &= src.mean(-1) > base.mean(-1)
+        base = base * drawn
+        src = erase(src, base, footprint(drawn, 2) | pale)
+        arrow_svg = f'<g id="arrows" style="mix-blend-mode:multiply">{"".join(parts)}</g>'
+
     # icons: traced in flat colour, then taken out of the picture
     icons = find_icons(src, base, cfg) if cfg.get('icons', True) else []
     icon_svg = icons_svg(src, icons, cfg)
@@ -924,8 +1206,6 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     tmask = np.zeros((V.SIZE, V.SIZE), np.float32)
     texts, labels = [], []
     styles = cfg.get('fonts', {})
-    labs = cfg.get('labels', [])
-    sty = lambda lab: lab.get('style', 'roman')
 
     def fit(lab, fam, size=None):
         return V.fit_text(target, lab['box'], lab['text'], sty(lab), [fam], sty(lab) == 'italic',
@@ -1002,11 +1282,12 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     src_nt = erase(src, base, rm) if rm.any() else src
 
     # leaders: a label's line to what it names, found from the label, drawn
-    # as straight strokes and taken out of the picture like the text
+    # as straight strokes and taken out of the picture like the text.  A label
+    # an arrow points to is an exit, and has none.
     boxes, owners = [], []
     for gname in dict.fromkeys(lab.get('group') or f'#{i}' for i, lab in enumerate(labs)):
         idx = [i for i, lab in enumerate(labs) if (lab.get('group') or f'#{i}') == gname]
-        if any(labs[i].get('leader', sty(labs[i]) != 'caps') is False for i in idx):
+        if gname in owned or any(labs[i].get('leader', sty(labs[i]) != 'caps') is False for i in idx):
             continue
         bx = np.array([labs[i]['box'] for i in idx])
         boxes.append((bx[:, 0].min(), bx[:, 1].min(), bx[:, 2].max(), bx[:, 3].max()))
@@ -1157,7 +1438,8 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     text_svg = f'<g id="text" style="mix-blend-mode:multiply">{"".join(texts)}</g>' if texts else ''
     inner = (f'<defs>{"".join(defs)}</defs>'
              f'<image id="paper" href="paper.png" width="512" height="512"/>'
-             f'{frame}{light_svg}{fills_svg}{lines_svg}{patch_svg}{leader_svg}{sym_svg}{icon_svg}{text_svg}')
+             f'{frame}{light_svg}{fills_svg}{lines_svg}{patch_svg}{leader_svg}{arrow_svg}{sym_svg}{icon_svg}'
+             f'{text_svg}')
     data['svg'] = V.svg_doc(inner, extra=f' data-map="{key}"')
     return data
 
@@ -1188,7 +1470,8 @@ def cmd_review(a):
         # fetch files beside it
         items.append({'key': key, 'name': c.get('name', key), 'note': c.get('note', ''), 'metrics': d['metrics'],
                       'kb': d['bytes'] // 1024, 'labels': len(d.get('labels', [])),
-                      'leaders': d.get('leaders', 0), 'icons': len(d.get('icons', [])),
+                      'leaders': d.get('leaders', 0), 'arrows': len(d.get('arrows', [])),
+                      'icons': len(d.get('icons', [])),
                       'fills': len(d.get('fills', [])), 'family': d['family'], 'svg': svg})
     tpl = open(os.path.join(HERE, 'review.html'), encoding='utf-8').read()
     page = tpl.replace('/*MAPS*/[]', json.dumps(items, ensure_ascii=False).replace('</', '<\\/'))
