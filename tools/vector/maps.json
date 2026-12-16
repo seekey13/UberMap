@@ -1,0 +1,76 @@
+{
+ "defaults": {
+  "fonts": {}
+ },
+ "maps": {
+  "2_1": {
+   "name": "Carpenters' Landing",
+   "note": "Outdoor: green and brown fills, pale paths.",
+   "labels": [
+    { "text": "Carpenters' Landing", "style": "caps", "box": [167, 57, 345, 71] },
+    { "text": "Central", "style": "italic", "box": [154, 149, 199, 163], "group": "central" },
+    { "text": "Landing", "style": "italic", "box": [154, 163, 203, 178], "group": "central" },
+    { "text": "Newtpool", "style": "italic", "box": [133, 225, 190, 241] },
+    { "text": "Emfea Waterway", "style": "italic", "box": [344, 208, 437, 225] },
+    { "text": "South", "style": "italic", "box": [381, 254, 417, 270], "group": "south" },
+    { "text": "Landing", "style": "italic", "box": [381, 268, 428, 284], "group": "south" },
+    { "text": "Jugner", "style": "roman", "box": [183, 367, 226, 386], "group": "jugner" },
+    { "text": "Forest", "style": "roman", "box": [184, 385, 225, 402], "group": "jugner" }
+   ]
+  },
+  "35_1": {
+   "name": "The Garden of Ru'Hmet",
+   "note": "Dungeon, architecture: thin walls over pale corridors.",
+   "labels": [
+    { "text": "The Garden of Ru'Hmet", "style": "caps", "box": [158, 57, 356, 72] }
+   ]
+  },
+  "89_0": {
+   "name": "Grauberg [S]",
+   "note": "Outdoor [S]: rimmed fills, mountain glyphs, a river, the sea.",
+   "labels": [
+    { "text": "Grauberg", "style": "caps", "box": [214, 33, 300, 48] },
+    { "text": "Pashhow Marshlands", "style": "roman", "box": [282, 79, 412, 97] },
+    { "text": "Witchfire Glen", "style": "italic", "box": [107, 151, 187, 168] },
+    { "text": "Skyrend", "style": "italic", "box": [49, 238, 98, 255] },
+    { "text": "Grauberg", "style": "italic", "box": [348, 306, 400, 324], "group": "guntower" },
+    { "text": "Guntower", "style": "italic", "box": [363, 321, 420, 336], "group": "guntower" },
+    { "text": "North", "style": "roman", "box": [35, 401, 78, 416], "group": "north" },
+    { "text": "Gustaberg", "style": "roman", "box": [36, 416, 103, 435], "group": "north" }
+   ]
+  },
+  "245_0": {
+   "name": "Lower Jeuno",
+   "note": "City family: many labels in three colours, shop icons.",
+   "labels": [
+    { "text": "Lower Jeuno", "style": "caps", "box": [94, 40, 204, 55] },
+    { "text": "Upper Jeuno", "style": "roman", "box": [147, 116, 237, 135] },
+    { "text": "Holy Owen's Square", "style": "italic", "box": [129, 158, 236, 174] },
+    { "text": "Chamber of", "style": "roman", "box": [86, 180, 156, 195], "group": "chamber" },
+    { "text": "Commerce and Industry", "style": "roman", "box": [86, 195, 219, 210], "group": "chamber" },
+    { "text": "Lower Auction House", "style": "roman", "box": [96, 222, 219, 238] },
+    { "text": "Residential", "style": "roman", "box": [336, 64, 406, 81], "group": "residential" },
+    { "text": "Area", "style": "roman", "box": [336, 81, 368, 96], "group": "residential" },
+    { "text": "Port Jeuno", "style": "roman", "box": [382, 193, 461, 211] },
+    { "text": "Neptune's", "style": "roman", "box": [354, 222, 413, 238], "group": "neptune" },
+    { "text": "Spire Inn", "style": "roman", "box": [354, 236, 408, 253], "group": "neptune" },
+    { "text": "Merry Minstrel", "style": "roman", "box": [323, 263, 407, 279], "group": "merry" },
+    { "text": "Meadhouse", "style": "roman", "box": [323, 278, 387, 293], "group": "merry" },
+    { "text": "Market Bridge", "style": "italic", "box": [162, 278, 240, 294] },
+    { "text": "Othon's Garments", "style": "roman", "box": [324, 303, 426, 318] },
+    { "text": "Waag-Deeg's Magic Shop", "style": "roman", "box": [324, 320, 460, 339] },
+    { "text": "Gems by Kshama", "style": "roman", "box": [323, 350, 420, 366] },
+    { "text": "Chocobo Stables", "style": "roman", "box": [263, 396, 358, 411] },
+    { "text": "Rolanberry", "style": "roman", "box": [111, 386, 183, 403], "group": "rolanberry" },
+    { "text": "Fields", "style": "roman", "box": [111, 403, 153, 419], "group": "rolanberry" }
+   ]
+  },
+  "205_3": {
+   "name": "Ifrit's Cauldron (map 3)",
+   "note": "Cave dungeon, one floor of several: a pale cave with a rim.",
+   "labels": [
+    { "text": "Ifrit's Cauldron", "style": "caps", "box": [187, 56, 331, 73] }
+   ]
+  }
+ }
+}
