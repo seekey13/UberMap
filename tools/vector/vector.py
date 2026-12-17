@@ -309,7 +309,12 @@ def outline(field, level=0.5, up=4, eps=0.09, corner_deg=55, min_area=0.6):
     subpaths; draw with fill-rule evenodd."""
     h, w = field.shape
     big = cv2.resize(field.astype(np.float32), (w * up, h * up), interpolation=cv2.INTER_CUBIC)
-    m = (big > level).astype(np.uint8)
+    return outline_mask(big > level, up, eps, corner_deg, min_area)
+
+
+def outline_mask(mask, up=4, eps=0.09, corner_deg=55, min_area=0.6):
+    """Path data for a mask already 'up' times the map's size (see outline)."""
+    m = mask.astype(np.uint8)
     cnts, _ = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     parts = []
     for c in cnts:

@@ -27,6 +27,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import vector as V  # noqa: E402
 import components as C  # noqa: E402
+import mesh as Mh  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEEDS = {'city': '245_0'}        # a map whose frame stands for its family
@@ -1189,9 +1190,10 @@ def trace_lines(resid, edge_band, fill_core, t_line, cfg):
     return paths, {'threshold': t_line, 'pieces': int(len(kept)), 'dropped': int(n - 1 - len(kept)), 'colours': int(K)}
 
 
-def patches(src, rec, cfg):
+def patches(src, rec, cfg, keep_out=None):
     """Flat patches of the source's colour where the reconstruction misses by more
-    than a just-visible difference, a few colours, each traced as one path."""
+    than a just-visible difference, a few colours, each traced as one path; none
+    in keep_out, where the drawing differs from the source on purpose."""
     ls = cv2.cvtColor(src.astype(np.float32), cv2.COLOR_RGB2LAB)
     lr = cv2.cvtColor(rec.astype(np.float32), cv2.COLOR_RGB2LAB)
     # mostly a matter of hue: a stroke a shade too light is the lines' business
@@ -1199,6 +1201,8 @@ def patches(src, rec, cfg):
     err = cv2.GaussianBlur(np.sqrt((cfg.get('patch_l', 0.7) * d[..., 0]) ** 2 + d[..., 1] ** 2 + d[..., 2] ** 2),
                            (0, 0), 0.8)
     m = cv2.morphologyEx((err > cfg.get('patch_de', 9)).astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    if keep_out is not None:
+        m = m & ~keep_out
     m = V.clean_mask(m, cfg.get('patch_min', 10), 4)
     if not m.any():
         return '', [], {'area': 0}
@@ -1281,6 +1285,91 @@ def hue_evidence(ink, amt, name, min_amt=0.06, min_sat=0.06, sectors=None):
     inside = (hue >= h0) & (hue < h1) if h0 < h1 else (hue >= h0) | (hue < h1)
     ev = (inside & (sat > min_sat) & (amt > min_amt)).astype(np.float32)
     return cv2.GaussianBlur(ev, (0, 0), 1.5) > 0.45
+
+
+UP = 4  # outlines are traced at four times the map's size
+
+
+class Grounds:
+    """The map's ground, from its zone's collision (mesh.py), as masks UP times
+    the map's size, for a fill mask r (also UP times), by name:
+        ground     the cells of ground (mesh.cells) r paints most of: the
+                   ground the fill is, its edge where the ground's is
+        floor      every floor of the map's own pieces, cells or no
+        surfN      the floor of one kind of surface (mesh.py's surf)
+        not NAME   NAME's complement inside the frame, for an ink that paints
+                   what can't be walked
+    Empty (bool(self) False) when the game has no collision for the zone, or
+    none on this map."""
+
+    def __init__(self, key, raw, build_dir, cfg):
+        self.cfg, self.masks, self.m, self.lab = cfg, {}, None, None
+        self.row = V.read_index(raw).get(key)
+        self.slope = cfg.get('mesh_slope', 0.7)
+        if self.row is not None:
+            self.m = Mh.zone_mesh(int(self.row['zone']), cache=os.path.join(build_dir, 'mesh'))
+        if self.m is not None:
+            on = (self.m['map'] == int(self.row['floor'])) & (Mh.normals(self.m['tris'])[:, 1] >= self.slope)
+            if not on.any():
+                self.m = None
+
+    def __bool__(self):
+        return self.m is not None
+
+    def get(self, name, r):
+        tidy = lambda g: Mh.tidy(g, UP, self.cfg.get('mesh_soft', 0.6))
+        if name.startswith('not '):
+            inner = np.zeros((V.SIZE * UP, V.SIZE * UP), bool)
+            inner[V.GRID0 * UP:(V.SIZE - V.GRID0) * UP, V.GRID0 * UP:(V.SIZE - V.GRID0) * UP] = True
+            return ~self.get(name[4:], r) & inner
+        if name == 'ground':
+            if self.lab is None:
+                self.lab = Mh.cells(self.m, self.row, UP, self.slope, self.cfg.get('mesh_rise', 1.5))
+            return tidy(Mh.vote(self.lab, r, self.cfg.get('mesh_share', 0.5)))
+        if name not in self.masks:
+            sel = None if name == 'floor' else self.m['surf'] == int(name[4:])
+            self.masks[name] = tidy(Mh.ground(self.m, self.row, UP, self.slope, sel))
+        return self.masks[name]
+
+
+def mesh_edge(r4, grounds, name, amt5, level, cfg):
+    """Fill mask r4 (UP times the map) with its edge moved onto ground 'name'
+    where the two run together (mesh.snap), and what was done; None when too
+    little of r4's edge ('mesh_agree') runs within 'mesh_reach' map units of
+    the ground's to say the fill is that ground."""
+    reach = cfg.get('mesh_reach', 3.0)
+    g = grounds.get(name, r4)
+    a, _ = Mh.agreement(r4, g, UP, reach, reach)
+    if os.environ.get('UBERMAP_MESH_DEBUG'):
+        dbg = os.environ['UBERMAP_MESH_DEBUG']
+        n = len([f for f in os.listdir(dbg) if f.startswith('r4_')])
+        cv2.imwrite(os.path.join(dbg, f'r4_{n}.png'), r4.astype(np.uint8) * 255)
+        cv2.imwrite(os.path.join(dbg, f'g4_{n}.png'), g.astype(np.uint8) * 255)
+    if a < cfg.get('mesh_agree', 0.5):
+        return None, {'ground': name, 'edge': round(a, 3)}
+    # ground the picture has some paint on: the rim's fade, not bare paper
+    ink4 = cv2.resize(amt5.astype(np.float32), r4.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    out, changed = Mh.snap(r4, g, ink4 > cfg.get('mesh_ink', 0.5) * level, UP, reach)
+    # where the picture's edge and the ground's meet, specks and notches a
+    # pixel or so across: gone, and the joins eased
+    speck = int((cfg.get('mesh_speck', 1.5) * UP) ** 2)
+    out = V.clean_mask(out, speck, speck)
+    out = cv2.GaussianBlur(out.astype(np.float32), (0, 0), cfg.get('mesh_ease', 0.35) * UP) > 0.5
+    return out, {'ground': name, 'edge': round(a, 3), 'changed': round(changed, 3)}
+
+
+def rim_first(prof, within=3.0):
+    """A fill's profile (V.profile) moved out so its darkest band within
+    'within' map units of the edge is the outermost, and by how much."""
+    near = [i for i, (b, _c) in enumerate(prof) if b <= within]
+    if len(near) < 2:
+        return prof, 0.0
+    k = min(near, key=lambda i: float(np.mean(prof[i][1])))
+    shift = prof[k - 1][0] if k > 0 else 0.0
+    if shift <= 0:
+        return prof, 0.0
+    out = [(b - shift if b < 1e8 else b, c) for b, c in prof[k:]]
+    return out, float(shift)
 
 
 def cmd_map(a):
@@ -1626,6 +1715,13 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
         data['light'] = {'area': int(lmask.sum()), 'profile': [[round(b, 2), V.hexc(c)] for b, c in prof]}
 
     # fills: broad ink, by hue
+    # the zone's collision, for a map that says its fills are its ground
+    # ("mesh": true, or by ink: {"orange": "ground"}; the names are Grounds').
+    # Not every map's are: some paint the slopes, or a river the collision
+    # doesn't have.  Tuning, all optional: mesh_reach, mesh_agree, mesh_ink,
+    # mesh_speck, mesh_ease (mesh_edge); mesh_slope, mesh_rise, mesh_share,
+    # mesh_soft (Grounds); rim_within (rim_first)
+    grounds = Grounds(key, raw, os.path.dirname(base_dir), cfg) if cfg.get('mesh') else None
     ink = V.ink_of(src_nt, base1)
     amt = cv2.GaussianBlur(V.od(ink).sum(-1), (0, 0), 0.7)
     opened = cv2.morphologyEx(amt, cv2.MORPH_OPEN, V.disk(cfg.get('fill_open', 2)))
@@ -1635,6 +1731,7 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     data['fills'] = []
     edge_band = np.zeros_like(fmask)
     fill_core = np.zeros_like(fmask)
+    moved = np.zeros_like(fmask)  # where a fill's edge left the picture's for the ground's
     if fmask.any():
         classes, names = (hue_classes(ink, fmask, cfg.get('fill_min', 60)) if cfg.get('fill_hues', True)
                           else ([fmask], ['ink']))
@@ -1672,18 +1769,42 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
                                cfg.get('fill_hole', 12) if i == biggest else cfg.get('wash_hole', 150))
             if not cm2.any():
                 continue
-            prof = V.profile(cm2, ink)
             ef = np.minimum(np.where(cm2 | (field > level), field, 0.0), 2 * level)
             ef = cv2.GaussianBlur(ef.astype(np.float32), (0, 0), cfg.get('fill_soft', 0.7))
-            d = V.outline(ef, level=level, eps=cfg.get('fill_eps', 0.1), corner_deg=cfg.get('corner', 55))
+            r4 = cv2.resize(ef, (V.SIZE * UP, V.SIZE * UP), interpolation=cv2.INTER_CUBIC) > level
+            # the edge, where the zone's ground has one close by, is the
+            # ground's: the ground the map's "mesh" names for this ink
+            info = None
+            mc = cfg.get('mesh')
+            gname = mc.get(names[i]) if isinstance(mc, dict) else ('ground' if mc else None)
+            if grounds and gname:
+                snapped, info = mesh_edge(r4, grounds, gname, amt5, level, cfg)
+                if snapped is not None:
+                    was = cm2
+                    r4 = snapped
+                    cm2 = cv2.resize(r4.astype(np.float32), (V.SIZE, V.SIZE), interpolation=cv2.INTER_AREA) > 0.5
+                    moved |= cv2.dilate((was ^ cm2).astype(np.uint8), V.disk(1)).astype(bool)
+            prof = V.profile(cm2, ink)
+            if info and 'changed' in info:
+                # the ground's edge is where the painted rim ends; the bands
+                # out past the rim's darkest are the paint fading into the
+                # paper, which the picture has crisp: the rim starts at the edge
+                prof, info['rim'] = rim_first(prof, cfg.get('rim_within', 3.0))
+            d = V.outline_mask(r4, UP, eps=cfg.get('fill_eps', 0.1), corner_deg=cfg.get('corner', 55))
             df, body = V.shaded(f'F{i}', d, prof, cfg.get('blur', 0.2))
             fdefs.append(df)
             fill_bodies.append(body)
             fill_core |= cv2.erode(cm2.astype(np.uint8), V.disk(2)).astype(bool)
-            ring = cv2.dilate(cm2.astype(np.uint8), V.disk(2)) - cv2.erode(cm2.astype(np.uint8), V.disk(2))
+            # the rim the lines leave to the fill: as far either side of an
+            # edge on the ground as the painted rim may stray from it
+            rr = int(math.ceil(cfg.get('mesh_reach', 3.0))) if info and 'changed' in info else 2
+            ring = cv2.dilate(cm2.astype(np.uint8), V.disk(rr)) - cv2.erode(cm2.astype(np.uint8), V.disk(rr))
             edge_band |= ring.astype(bool)
             data['fills'].append({'ink': names[i], 'area': int(cm2.sum()), 'edge': round(level, 3),
                                   'profile': [[round(b, 2), V.hexc(c)] for b, c in prof]})
+            if info:
+                data['fills'][-1]['mesh'] = info
+                print(f'  fill {names[i]}: mesh {info}')
         defs.extend(fdefs)
         fills_svg = f'<g id="fills" style="mix-blend-mode:multiply">{"".join(fill_bodies)}</g>'
         fr = V.render(V.svg_doc(white + '<defs>' + defs[0] + ''.join(fdefs) + '</defs>' + ''.join(fill_bodies)),
@@ -1711,7 +1832,8 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
 
     # patches: wherever the drawing so far is still visibly off (a pale pool in a
     # dark fill, a thin river the line passes missed), the source's own colour
-    patch_svg, pp, pst = patches(src_nt, base3, cfg)
+    # (not the old rim, where a fill's edge moved onto the ground on purpose)
+    patch_svg, pp, pst = patches(src_nt, base3, cfg, moved)
     data['patches'] = pst
 
     sym_svg = f'<g id="symbols" style="mix-blend-mode:multiply">{symbols}</g>' if symbols else ''

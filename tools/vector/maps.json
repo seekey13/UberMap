@@ -27,7 +27,8 @@
   },
   "89_0": {
    "name": "Grauberg [S]",
-   "note": "Outdoor [S]: rimmed fills, mountain glyphs, a river, the sea.",
+   "note": "Outdoor [S]: rimmed fills, mountain glyphs, a river, the sea.  The fill is the walkable ground: its edge is the collision's.",
+   "mesh": { "orange": "ground" },
    "labels": [
     { "text": "Grauberg", "style": "caps", "box": [214, 33, 300, 48] },
     { "text": "Pashhow Marshlands", "style": "roman", "box": [282, 79, 412, 97] },
