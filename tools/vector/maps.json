@@ -12,7 +12,7 @@
     { "text": "Landing", "style": "italic", "box": [154, 163, 203, 178], "group": "central" },
     { "text": "Newtpool", "style": "italic", "box": [133, 225, 190, 241] },
     { "text": "Emfea Waterway", "style": "italic", "box": [344, 208, 437, 225] },
-    { "text": "South", "style": "italic", "box": [381, 254, 417, 270], "group": "south" },
+    { "text": "South", "style": "italic", "box": [381, 254, 417, 270], "group": "south", "leader": [[378, 278.5], [357, 278.5], [316.5, 322.5]] },
     { "text": "Landing", "style": "italic", "box": [381, 268, 428, 284], "group": "south" },
     { "text": "Jugner", "style": "roman", "box": [183, 367, 226, 386], "group": "jugner" },
     { "text": "Forest", "style": "roman", "box": [184, 385, 225, 402], "group": "jugner" }
@@ -32,7 +32,7 @@
     { "text": "Grauberg", "style": "caps", "box": [214, 33, 300, 48] },
     { "text": "Pashhow Marshlands", "style": "roman", "box": [282, 79, 412, 97] },
     { "text": "Witchfire Glen", "style": "italic", "box": [107, 151, 187, 168] },
-    { "text": "Skyrend", "style": "italic", "box": [49, 238, 98, 255] },
+    { "text": "Skyrend", "style": "italic", "box": [49, 238, 98, 255], "leader": false },
     { "text": "Grauberg", "style": "italic", "box": [348, 306, 400, 324], "group": "guntower" },
     { "text": "Guntower", "style": "italic", "box": [363, 321, 420, 336], "group": "guntower" },
     { "text": "North", "style": "roman", "box": [35, 401, 78, 416], "group": "north" },
@@ -70,6 +70,270 @@
    "note": "Cave dungeon, one floor of several: a pale cave with a rim.",
    "labels": [
     { "text": "Ifrit's Cauldron", "style": "caps", "box": [187, 56, 331, 73] }
+   ]
+  },
+  "100_0": {
+   "name": "West Ronfaure",
+   "note": "Outdoor by a nation: tree glyphs, a hatched rim, the crest, the nation's name in capitals with a leader. Known: trees, mountain marks, paths and the outpost dot are lost; the crest is traced, not yet a component.",
+   "labels": [
+    { "text": "West Ronfaure", "style": "caps", "box": [90, 53, 220, 69] },
+    { "text": "The Kingdom of", "style": "roman", "box": [370, 92, 466, 106], "leader": false },
+    { "text": "SAN D'ORIA", "style": "caps", "box": [355, 112, 485, 130], "leader": true },
+    { "text": "East", "style": "roman", "box": [346, 205, 374, 218], "group": "east1" },
+    { "text": "Ronfaure", "style": "roman", "box": [346, 222, 402, 236], "group": "east1" },
+    { "text": "East", "style": "roman", "box": [370, 272, 400, 285], "group": "east2" },
+    { "text": "Ronfaure", "style": "roman", "box": [370, 289, 428, 303], "group": "east2" },
+    { "text": "Outpost", "style": "roman", "box": [128, 305, 169, 318] },
+    { "text": "Knightwell", "style": "italic", "box": [273, 389, 332, 401], "leader": [[271, 397.2], [259.7, 397.2], [237.3, 341]] },
+    { "text": "La Theine", "style": "roman", "box": [176, 417, 241, 431], "group": "latheine" },
+    { "text": "Plateau", "style": "roman", "box": [176, 433, 223, 448], "group": "latheine" }
+   ]
+  },
+  "103_0": {
+   "name": "Valkurm Dunes",
+   "note": "Outdoor by the sea: a coast, palms, an outpost dot, the sea's name in spaced capitals. Known: the sea comes out mottled and its name is lost; palms and the outpost dot are lost.",
+   "not_arrows": [[279.53, 237.8]],
+   "labels": [
+    { "text": "Valkurm Dunes", "style": "caps", "box": [97, 59, 228, 71] },
+    { "text": "La Theine", "style": "roman", "box": [345, 106, 410, 120], "group": "lt" },
+    { "text": "Plateau", "style": "roman", "box": [346, 122, 392, 136], "group": "lt" },
+    { "text": "Outpost", "style": "roman", "box": [213, 177, 254, 188], "leader": [[232.7, 187], [232.7, 225], [243, 235]] },
+    { "text": "Whitebone", "style": "italic", "box": [133, 278, 188, 290], "group": "wb", "leader": false },
+    { "text": "Sands", "style": "italic", "box": [132, 292, 164, 303], "group": "wb", "leader": false },
+    { "text": "Siren", "style": "italic", "box": [273, 278, 302, 290], "group": "si", "leader": false },
+    { "text": "Sands", "style": "italic", "box": [274, 292, 306, 303], "group": "si", "leader": false },
+    { "text": "Selbina", "style": "roman", "box": [204, 299, 250, 312], "leader": false },
+    { "text": "Konschtat", "style": "roman", "box": [384, 384, 449, 398], "group": "kh" },
+    { "text": "Highlands", "style": "roman", "box": [383, 402, 447, 416], "group": "kh" }
+   ]
+  },
+  "108_0": {
+   "name": "Konschtat Highlands",
+   "note": "Outdoor, the ribbon at the foot: a crag, pale paths, letter-spaced 'Aulgung Pass'. Known: the hatched rim becomes a solid band; Aulgung Pass is left traced, as the fitter has no letter-spacing yet.",
+   "labels": [
+    { "text": "Konschtat Highlands", "style": "caps", "box": [61, 445, 248, 459] },
+    { "text": "Valkurm Dunes", "style": "roman", "box": [176, 34, 272, 49] },
+    { "text": "Pashhow Marshlands", "style": "roman", "box": [304, 65, 433, 79] },
+    { "text": "Crag of Dem", "style": "italic", "box": [378, 261, 444, 273], "leader": [[371, 269.5], [343, 269.5], [304.5, 230]] },
+    { "text": "North", "style": "roman", "box": [294, 402, 334, 414], "group": "ng" },
+    { "text": "Gustaberg", "style": "roman", "box": [294, 419, 359, 435], "group": "ng" }
+   ]
+  },
+  "111_0": {
+   "name": "Beaucedine Glacier",
+   "note": "Outdoor: a maze of hatched ridges against the sea, the sea's name in spaced capitals. Known: the hatching becomes flat fill with pale specks; the sea's name is lost.",
+   "labels": [
+    { "text": "Beaucedine Glacier", "style": "caps", "box": [92, 56, 262, 69] },
+    { "text": "Xarcabard", "style": "roman", "box": [79, 189, 144, 203] },
+    { "text": "Batallia", "style": "roman", "box": [246, 401, 295, 414], "group": "bd" },
+    { "text": "Downs", "style": "roman", "box": [246, 420, 291, 432], "group": "bd" }
+   ]
+  },
+  "149_0": {
+   "name": "Davoi",
+   "note": "Outdoor fort: pale walled paths, a green river, gold points, italic names with leaders.",
+   "labels": [
+    { "text": "Davoi", "style": "caps", "box": [120, 58, 172, 73] },
+    { "text": "~La Vaule~", "style": "italic", "box": [112, 99, 180, 113] },
+    { "text": "The Pechune", "style": "italic", "box": [244, 167, 313, 181], "leader": false },
+    { "text": "Jugner", "style": "roman", "box": [342, 161, 386, 177], "group": "jf" },
+    { "text": "Forest", "style": "roman", "box": [356, 179, 396, 193], "group": "jf" },
+    { "text": "The Rofeule", "style": "italic", "box": [76, 216, 141, 229], "leader": false },
+    { "text": "Devil's Finger", "style": "italic", "box": [410, 259, 487, 275], "leader": [[412, 268], [315, 254.5]] },
+    { "text": "Maison de", "style": "italic", "box": [60, 343, 116, 357], "group": "mb", "leader": [[93.3, 341.3], [126.7, 287.5]] },
+    { "text": "Beaulaurand", "style": "italic", "box": [60, 356, 127, 370], "group": "mb" },
+    { "text": "Bellenorque Abbey", "style": "italic", "box": [260, 381, 360, 395], "leader": [[301, 380], [264, 269]] }
+   ]
+  },
+  "230_0": {
+   "name": "Southern San d'Oria",
+   "note": "City family, dense: 29 labels, shop icons, red exits and a blue one.",
+   "more_arrows": [{"tip": [440, 119.8], "tail": [424.5, 134.5]}],
+   "labels": [
+    { "text": "Southern San d'Oria", "style": "caps", "box": [80, 36, 253, 51] },
+    { "text": "Lion Springs Tavern", "style": "roman", "box": [233, 91, 332, 106], "leader": [[333, 101], [352.5, 101], [358.5, 178]] },
+    { "text": "Helbort's Blades", "style": "roman", "box": [225, 117, 305, 131], "leader": [[305.5, 126], [326.6, 126], [345, 219]] },
+    { "text": "Rosel's Armour Shop", "style": "roman", "box": [173, 132, 277, 146], "leader": [[277.5, 141], [292.7, 141], [341.5, 236]] },
+    { "text": "Raimbroy's Grocery", "style": "roman", "box": [24, 131, 119, 147], "leader": [[119, 141], [140, 141], [166, 211]] },
+    { "text": "Count Caffaule's", "style": "italic", "box": [27, 160, 102, 172], "group": "manor" },
+    { "text": "Manor", "style": "italic", "box": [27, 175, 56, 186], "group": "manor" },
+    { "text": "Residential", "style": "roman", "box": [415, 82, 482, 96], "group": "residential", "leader": false },
+    { "text": "Area", "style": "roman", "box": [414, 98, 444, 113], "group": "residential" },
+    { "text": "Northern", "style": "roman", "box": [236, 168, 302, 181], "group": "nsd" },
+    { "text": "San d'Oria", "style": "roman", "box": [235, 187, 308, 202], "group": "nsd" },
+    { "text": "Watchdog", "style": "italic", "box": [224, 214, 272, 226], "group": "watch", "leader": false },
+    { "text": "Alley", "style": "italic", "box": [224, 227, 251, 241], "group": "watch" },
+    { "text": "Lion Square", "style": "italic", "box": [387, 196, 452, 210], "leader": false },
+    { "text": "Squire Alley", "style": "italic", "box": [419, 229, 485, 245], "leader": false },
+    { "text": "Pikeman's Way", "style": "italic", "box": [45, 226, 122, 240], "leader": false },
+    { "text": "Victory Square", "style": "italic", "box": [247, 247, 326, 262], "leader": false },
+    { "text": "Cavalry Way", "style": "italic", "box": [383, 272, 449, 288] },
+    { "text": "Tanners' Guild", "style": "roman", "box": [20, 282, 94, 294] },
+    { "text": "Taumila's Sundries", "style": "roman", "box": [42, 301, 138, 314], "leader": [[131, 310], [142, 310], [176, 276]] },
+    { "text": "Westgate", "style": "italic", "box": [163, 296, 209, 308], "leader": false },
+    { "text": "Eastgate", "style": "italic", "box": [366, 296, 411, 307] },
+    { "text": "West", "style": "roman", "box": [145, 338, 176, 352], "group": "west" },
+    { "text": "Ronfaure", "style": "roman", "box": [145, 353, 201, 368], "group": "west" },
+    { "text": "East", "style": "roman", "box": [403, 338, 431, 352], "group": "east" },
+    { "text": "Ronfaure", "style": "roman", "box": [402, 353, 460, 369], "group": "east" },
+    { "text": "Chocobo Stables", "style": "roman", "box": [297, 376, 391, 390], "leader": [[297, 385.5], [282, 385.5], [282, 349]] },
+    { "text": "South", "style": "roman", "box": [245, 403, 278, 416], "group": "ah" },
+    { "text": "Auction House", "style": "roman", "box": [245, 417, 326, 431], "group": "ah", "leader": [[245, 426], [227.5, 426], [227.5, 359], [284, 308]] }
+   ]
+  },
+  "231_0": {
+   "name": "Northern San d'Oria",
+   "note": "City family, the ribbon at the foot: the chateau's green grounds, six exits. Known: 'Drawbridge', on the green, comes out darker than the game's.",
+   "erase": [[203, 372, 213, 378], [406, 350, 415, 356]],
+   "labels": [
+    { "text": "Northern San d'Oria", "style": "caps", "box": [83, 422, 258, 437] },
+    { "text": "Carpenters' Guild", "style": "roman", "box": [37, 40, 122, 54] },
+    { "text": "Royal Armoury", "style": "roman", "box": [38, 98, 113, 113], "leader": [[113, 107.6], [123, 107.6], [157, 140.5]] },
+    { "text": "Blacksmiths' Guild", "style": "roman", "box": [23, 132, 114, 147], "leader": [[114, 143], [124, 143], [157, 169]] },
+    { "text": "Port", "style": "roman", "box": [222, 29, 256, 43], "group": "port" },
+    { "text": "San d'Oria", "style": "roman", "box": [222, 46, 296, 62], "group": "port" },
+    { "text": "Carpenters' Landing", "style": "roman", "box": [263, 84, 372, 99], "leader": [[253, 95], [202, 146]] },
+    { "text": "Chateau", "style": "roman", "box": [258, 110, 317, 126], "group": "chateau" },
+    { "text": "d'Oraguille", "style": "roman", "box": [258, 129, 336, 147], "group": "chateau" },
+    { "text": "Cathedral", "style": "roman", "box": [410, 123, 464, 137], "leader": [[439, 136.5], [439, 195], [429.5, 195]] },
+    { "text": "Moat", "style": "italic", "box": [369, 155, 400, 168] },
+    { "text": "Laborman's Way", "style": "italic", "box": [181, 165, 263, 179], "leader": false },
+    { "text": "Drawbridge", "style": "italic", "box": [272, 206, 338, 222], "leader": false },
+    { "text": "Watchtower", "style": "roman", "box": [24, 211, 88, 226] },
+    { "text": "West", "style": "roman", "box": [25, 258, 58, 272], "group": "west" },
+    { "text": "Ronfaure", "style": "roman", "box": [25, 275, 84, 290], "group": "west" },
+    { "text": "Ranperre", "style": "italic", "box": [113, 257, 163, 271], "group": "ranperre" },
+    { "text": "Gate", "style": "italic", "box": [113, 271, 143, 283], "group": "ranperre" },
+    { "text": "Parade Ground", "style": "italic", "box": [268, 246, 347, 259], "leader": false },
+    { "text": "Residential", "style": "roman", "box": [422, 279, 491, 294], "group": "residential" },
+    { "text": "Area", "style": "roman", "box": [423, 297, 453, 312], "group": "residential" },
+    { "text": "Phoenix Perch Inn", "style": "roman", "box": [78, 304, 169, 318] },
+    { "text": "Justi's Furniture", "style": "roman", "box": [129, 324, 206, 339], "leader": [[206, 332.6], [222.6, 332.6], [222.6, 271]] },
+    { "text": "Consulate of Windurst", "style": "roman", "box": [120, 346, 230, 358] },
+    { "text": "Consulate of Jeuno", "style": "roman", "box": [158, 368, 249, 381] },
+    { "text": "Consulate of Bastok", "style": "roman", "box": [359, 346, 457, 358] },
+    { "text": "Southern", "style": "roman", "box": [279, 371, 344, 387], "group": "south" },
+    { "text": "San d'Oria", "style": "roman", "box": [279, 391, 353, 406], "group": "south" }
+   ]
+  },
+  "232_0": {
+   "name": "Port San d'Oria",
+   "note": "City family, the ribbon at the foot: the green airship docks, two cargo-room leaders. Known: the docks' right edge is faint.",
+   "labels": [
+    { "text": "Port San d'Oria", "style": "caps", "box": [100, 423, 232, 439] },
+    { "text": "Air Travel Agency", "style": "roman", "box": [118, 145, 206, 159] },
+    { "text": "Airship Docks", "style": "italic", "box": [278, 143, 370, 158], "leader": false },
+    { "text": "Rusty Anchor Pub", "style": "roman", "box": [89, 194, 177, 207], "leader": [[179, 202], [187, 202], [219, 235]] },
+    { "text": "Regine's Magicmart", "style": "roman", "box": [371, 226, 466, 239] },
+    { "text": "Cargo Room A", "style": "roman", "box": [104, 254, 178, 266], "leader": [[180, 262.3], [254.5, 262.3], [277, 285]] },
+    { "text": "Cargo Room B", "style": "roman", "box": [104, 268, 178, 279], "leader": [[180, 269.5], [246.2, 269.5], [259, 285]] },
+    { "text": "Northern", "style": "roman", "box": [93, 338, 160, 351], "group": "nso" },
+    { "text": "San d'Oria", "style": "roman", "box": [93, 353, 168, 369], "group": "nso" },
+    { "text": "Residential", "style": "roman", "box": [362, 338, 429, 352], "group": "res" },
+    { "text": "Area", "style": "roman", "box": [362, 356, 391, 369], "group": "res" },
+    { "text": "North Auction House", "style": "roman", "box": [214, 370, 321, 383] }
+   ]
+  },
+  "243_0": {
+   "name": "Ru'Lude Gardens",
+   "note": "City family: rings drawn as arcs, embassy leaders across them. Known: the arcs are a little wavy and broken.",
+   "more_arrows": [{"tip": [256, 350], "tail": [256, 331]}],
+   "labels": [
+    { "text": "Ru'Lude Gardens", "style": "caps", "box": [89, 45, 233, 60] },
+    { "text": "Grand Duke Palace", "style": "roman", "box": [205, 108, 309, 120] },
+    { "text": "Upper", "style": "roman", "box": [66, 208, 102, 222], "group": "uah" },
+    { "text": "Auction House", "style": "roman", "box": [66, 224, 149, 237], "group": "uah", "leader": [[150, 232.7], [159, 232.7], [190.5, 264]] },
+    { "text": "Quadrangle", "style": "italic", "box": [229, 266, 289, 279], "leader": false },
+    { "text": "Embassy of", "style": "roman", "box": [66, 339, 131, 353], "group": "sandoria", "leader": [[132, 348.5], [142, 348.5], [241, 296.3]] },
+    { "text": "San d'Oria", "style": "roman", "box": [65, 354, 124, 369], "group": "sandoria" },
+    { "text": "Embassy of", "style": "roman", "box": [89, 388, 155, 402], "group": "bastok", "leader": [[157, 398.5], [169.3, 398.5], [260, 307.5]] },
+    { "text": "Bastok", "style": "roman", "box": [89, 403, 130, 417], "group": "bastok" },
+    { "text": "Upper Jeuno", "style": "roman", "box": [217, 353, 307, 372], "leader": false },
+    { "text": "Embassy of", "style": "roman", "box": [394, 304, 462, 319], "group": "windurst", "leader": [[393, 309.7], [275, 283.5]] },
+    { "text": "Windurst", "style": "roman", "box": [394, 320, 449, 333], "group": "windurst" },
+    { "text": "Residential", "style": "roman", "box": [381, 348, 449, 364], "group": "res", "leader": [[378, 353], [303, 322]] },
+    { "text": "Area", "style": "roman", "box": [381, 365, 412, 379], "group": "res" }
+   ]
+  },
+  "244_0": {
+   "name": "Upper Jeuno",
+   "note": "City family: a diagonal street of shops; red, blue and brown exits. Known: 'Artisan Bridge' runs at an angle, so it is traced, not set.",
+   "not_arrows": [[244.76, 175.48]],
+   "more_arrows": [{"tip": [240.5, 382], "tail": [251.5, 371]}],
+   "labels": [
+    { "text": "Upper Jeuno", "style": "caps", "box": [305, 57, 418, 74] },
+    { "text": "Batallia", "style": "roman", "box": [129, 98, 180, 114], "group": "bat" },
+    { "text": "Downs", "style": "roman", "box": [129, 115, 176, 130], "group": "bat" },
+    { "text": "M & P's Market", "style": "roman", "box": [255, 128, 344, 142], "leader": [[249, 134], [238, 134], [238, 195]] },
+    { "text": "Chocobo Stables", "style": "roman", "box": [309, 151, 405, 166], "leader": [[308, 162.5], [295, 162.5], [235, 222]] },
+    { "text": "Viette's Finest", "style": "roman", "box": [317, 195, 397, 209], "group": "vi", "leader": [[317, 205], [296, 205], [248, 251]] },
+    { "text": "Weapons", "style": "roman", "box": [316, 210, 372, 225], "group": "vi" },
+    { "text": "Marble Bridge", "style": "roman", "box": [61, 207, 144, 222], "group": "mb" },
+    { "text": "Eatery", "style": "roman", "box": [61, 224, 102, 239], "group": "mb", "leader": [[103, 233.5], [188, 233.5]] },
+    { "text": "Durable Shields", "style": "roman", "box": [320, 259, 409, 273], "leader": [[320, 270], [316, 270], [277, 276]] },
+    { "text": "Ru'Lude Gardens", "style": "roman", "box": [360, 289, 482, 306] },
+    { "text": "Infirmary", "style": "roman", "box": [114, 320, 172, 336], "group": "inf" },
+    { "text": "Monberaux", "style": "roman", "box": [114, 335, 181, 348], "group": "inf", "leader": [[181, 344], [190, 344], [221, 313]] },
+    { "text": "Temple of", "style": "italic", "box": [104, 355, 158, 369], "group": "tem" },
+    { "text": "the Goddess", "style": "italic", "box": [104, 370, 173, 384], "group": "tem", "leader": [[171, 377], [182, 377], [254, 306]] },
+    { "text": "Lower Jeuno", "style": "roman", "box": [166, 387, 259, 408], "leader": false },
+    { "text": "Residential", "style": "roman", "box": [322, 417, 394, 433], "group": "res" },
+    { "text": "Area", "style": "roman", "box": [322, 434, 356, 449], "group": "res" }
+   ]
+  },
+  "246_0": {
+   "name": "Port Jeuno",
+   "note": "City family: the airship docks, four exits. Known: the docks' names run vertically, so they are traced, and come out smudged.",
+   "labels": [
+    { "text": "Port Jeuno", "style": "caps", "box": [212, 57, 314, 74] },
+    { "text": "Qufim Island", "style": "roman", "box": [130, 132, 216, 149] },
+    { "text": "Residential", "style": "roman", "box": [43, 210, 114, 225], "group": "res" },
+    { "text": "Area", "style": "roman", "box": [43, 226, 76, 241], "group": "res" },
+    { "text": "Air Travel Agency", "style": "roman", "box": [223, 209, 338, 226] },
+    { "text": "Air Travel Agency", "style": "roman", "box": [223, 288, 338, 303] },
+    { "text": "Harbor Bridge", "style": "italic", "box": [314, 229, 392, 245], "arrow": false },
+    { "text": "Sauromugue", "style": "roman", "box": [386, 243, 462, 259], "group": "sau", "leader": false },
+    { "text": "Champaign", "style": "roman", "box": [386, 260, 461, 277], "group": "sau", "leader": false },
+    { "text": "Chocobo Stables", "style": "roman", "box": [359, 292, 457, 308], "leader": [[359, 301], [351, 301], [307, 256]] },
+    { "text": "Lower Jeuno", "style": "roman", "box": [60, 340, 152, 357] },
+    { "text": "Duty-Free Shop", "style": "roman", "box": [173, 406, 263, 421], "leader": [[200.4, 404], [200.4, 310], [252, 259]] }
+   ]
+  },
+  "50_0": {
+   "name": "Aht Urhgan Whitegate",
+   "note": "City family [ToAU]: dense labels, the ports in a blue-grey wash, gold door tiles. Known: the washes are missing, the gold tiles are blobby, the vertical gate names are smudged, and five faint italic names fit poorly.",
+   "more_arrows": [{"tip": [157, 336.3], "tail": [178.3, 336.3]}],
+   "labels": [
+    { "text": "Aht Urhgan Whitegate", "style": "caps", "box": [158, 56, 357, 72] },
+    { "text": "Port Ephramad", "style": "italic", "box": [231, 121, 327, 136] },
+    { "text": "Alchemists' Guild", "style": "roman", "box": [125, 128, 219, 141] },
+    { "text": "Philosopher's", "style": "italic", "box": [113, 164, 183, 177] },
+    { "text": "Alley", "style": "italic", "box": [154, 179, 184, 192], "leader": false },
+    { "text": "Auction", "style": "roman", "box": [99, 196, 138, 207], "group": "auction" },
+    { "text": "House", "style": "roman", "box": [99, 209, 131, 221], "group": "auction" },
+    { "text": "Al Zahbi", "style": "roman", "box": [35, 265, 100, 280] },
+    { "text": "Serpentking", "style": "italic", "box": [241, 253, 303, 267], "group": "serp", "leader": false },
+    { "text": "Square", "style": "italic", "box": [254, 279, 292, 292], "group": "serp" },
+    { "text": "Balrahn Way", "style": "italic", "box": [161, 268, 223, 280], "leader": false },
+    { "text": "Way of the", "style": "italic", "box": [322, 260, 372, 274], "group": "devout", "leader": false },
+    { "text": "Devout", "style": "italic", "box": [327, 274, 367, 286], "group": "devout" },
+    { "text": "Walahra", "style": "roman", "box": [351, 163, 395, 177], "group": "wal" },
+    { "text": "Temple", "style": "roman", "box": [351, 178, 393, 191], "group": "wal", "leader": [[349, 186.5], [343.4, 186.5], [338.6, 236]] },
+    { "text": "Chamber of", "style": "roman", "box": [414, 179, 479, 191], "group": "cham" },
+    { "text": "Passage", "style": "roman", "box": [414, 193, 458, 207], "group": "cham", "leader": [[413, 201.3], [405.3, 201.3], [374, 232.8]] },
+    { "text": "Residential", "style": "roman", "box": [83, 321, 152, 336], "group": "res" },
+    { "text": "Area", "style": "roman", "box": [83, 339, 115, 353], "group": "res" },
+    { "text": "Stoneserpent", "style": "italic", "box": [122, 357, 192, 370], "group": "stone" },
+    { "text": "Square", "style": "italic", "box": [154, 372, 194, 382], "group": "stone" },
+    { "text": "Commissions", "style": "roman", "box": [419, 306, 490, 320], "group": "comm" },
+    { "text": "Agency", "style": "roman", "box": [421, 321, 461, 336], "group": "comm" },
+    { "text": "The Colosseum", "style": "roman", "box": [421, 346, 495, 360], "leader": [[420, 348.3], [393, 348.3], [365, 339.8]] },
+    { "text": "Gladiator's", "style": "italic", "box": [368, 356, 427, 369], "group": "glad" },
+    { "text": "Alley", "style": "italic", "box": [398, 371, 425, 383], "group": "glad" },
+    { "text": "The Pit", "style": "roman", "box": [401, 389, 438, 401], "leader": [[399, 391], [381, 390], [339, 356.4], [339.3, 350]] },
+    { "text": "Port Al Zahbi", "style": "italic", "box": [229, 408, 317, 423] },
+    { "text": "Shararat", "style": "roman", "box": [330, 404, 377, 418], "group": "tea", "leader": false },
+    { "text": "Teahouse", "style": "roman", "box": [331, 419, 383, 432], "group": "tea" }
    ]
   }
  }

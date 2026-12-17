@@ -1,7 +1,8 @@
 """Standard parts every map shares, drawn from plain geometry rather than
 traced: the compass (circles and triangles), the title ribbon (one end
 piece, mirrored, with a middle that stretches to the title's width), the
-arrow that points off the map at an exit (one head, on a shaft of any length)
+arrow that points off the map at an exit (one head, on a shaft of any length),
+the leader from a label to what it names (one stroke, wherever it runs)
 and the shop and guild icons (one tile, one glyph per mark, placed wherever
 that mark is painted).
 
@@ -220,6 +221,27 @@ def arrow_svg(tip, tail, P, colour, hid='arrow-head'):
                  f'stroke-width="{_f(P["w_shaft"])}" stroke-linecap="round"/>')
     return (f'<g transform="translate({_f(tip[0])} {_f(tip[1])}) rotate({_f(deg)})" fill="{colour}">'
             f'<use href="#{hid}"/>{shaft}</g>')
+
+
+# ---------------------------------------------------------------------------
+# Leader.
+# ---------------------------------------------------------------------------
+
+# The line from a label to what it names: one to three straight strokes.  The
+# game draws every leader alike, a brown line a pixel wide: across 51 leaders
+# on 17 maps the ink across the stroke, where it crosses bare paper, is
+# (0.283, 0.415, 0.554) OD x px per channel, half of them within a tenth of
+# that.  'colour', multiplied over the paper 'w' wide, puts that ink back at
+# the map's own size (measured on the stroke as resvg draws it).
+LEADER = {'w': 1.0, 'colour': '#b89b7f'}
+
+
+def leader_svg(P, L=LEADER):
+    """A leader through P (label end first): straight strokes with round ends
+    and joins, for a group that multiplies over the paper."""
+    d = 'M' + 'L'.join(f'{_f(x)} {_f(y)}' for x, y in P)
+    return (f'<path fill="none" stroke="{L["colour"]}" stroke-width="{_f(L["w"])}" '
+            f'stroke-linecap="round" stroke-linejoin="round" d="{d}"/>')
 
 
 # ---------------------------------------------------------------------------

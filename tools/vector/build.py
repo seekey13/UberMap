@@ -569,6 +569,17 @@ def fit_arrow(od1, tip, tail, A, shape=False):
     return Q, p, q, o, float(res.fun), (y0, x0, lane), draw(res.x)
 
 
+def given_arrow(ratio, tip, tail, A):
+    """An arrow whose tip and tail the map's data gives, fitted as find_arrows
+    fits one it found, in the ink that is there."""
+    od3 = V.od(ratio)
+    _, p, q, o, err, (y0, x0, lane), drawn = fit_arrow(od3.mean(-1), tip, tail, A)
+    dark = lane & (drawn > 0.5 * o)
+    hue = (_hue(ratio[y0:y0 + lane.shape[0], x0:x0 + lane.shape[1]], dark) if dark.any()
+           else _hue_at(od3, np.asarray(tip, float) - _unit(np.asarray(tip, float) - tail) * A['head'] * 0.6))
+    return {'tip': p, 'tail': q, 'od': o, 'hue': hue, 'score': 1.0, 'error': err}
+
+
 def fit_arrow_shape(raw, keys, base, hide=None, most=40):
     """The arrow's measurements, from the game's own: the clearest arrow of each
     map that points straight up, down, left or right (so no turn blurs it),
@@ -967,18 +978,18 @@ def _straight(P, eps):
     return ap
 
 
-def _follow(cl, used, P, w, th, cfg):
+def _follow(cl, used, P, th, cfg):
     """A leader from its first piece: the pieces that carry straight on across a
     small gap, as one to three straight strokes, then on along the last of them
-    as far as a ridge goes (through a fill it crosses).  Returns (points, width,
+    as far as a ridge goes (through a fill it crosses).  Returns (points,
     length, pieces taken) or None."""
     eps = cfg.get('leader_eps', 0.9)
     ap = _straight(P, eps)
-    widths, taken = [w], set()
+    taken = set()
     while True:
         d = _unit(ap[-1] - ap[-2])
         nxt = None
-        for j, (q, wq) in enumerate(cl):
+        for j, q in enumerate(cl):
             if j in used or j in taken:
                 continue
             for Q in (q, q[::-1]):
@@ -988,11 +999,10 @@ def _follow(cl, used, P, w, th, cfg):
                     continue
                 Qs = _straight(Q, eps)
                 if np.dot(_unit(Qs[1] - Qs[0]), d) > 0.82 and (nxt is None or gl < nxt[0]):
-                    nxt = (gl, j, Qs, wq)
+                    nxt = (gl, j, Qs)
         if nxt is None:
             break
         taken.add(nxt[1])
-        widths.append(nxt[3])
         ap = _straight(np.vstack([ap, nxt[2]]), eps)
     ap = ap[:4]
     length = float(np.hypot(*np.diff(ap, axis=0).T).sum())
@@ -1004,45 +1014,73 @@ def _follow(cl, used, P, w, th, cfg):
     end = _ray(th, ap[-2], ap[-1], tmin)
     run = float(np.hypot(*(end - ap[-1])))
     ap[-1] = end
-    return ap, float(np.median(widths)), length + run, taken
+    return ap, length + run, taken
 
 
 def find_leaders(ratio, boxes, cfg):
     """Leader lines: from a label, one to three straight strokes to the place it
     names.  Each starts within a few pixels of its label's box, runs on through
     gaps, grid lines and fills, and ends where the stroke does.  Returns, per
-    box, the polyline (label end first) and its width, or None."""
+    box, the polyline (label end first) or None."""
     th = V.thin_dark(ratio, r=2)
     lm = cv2.dilate(th, V.disk(2))
     norm = np.where(lm > cfg.get('leader_t', 0.15), th / np.maximum(lm, 1e-6), 0)
     up = 4
     big = cv2.resize(norm.astype(np.float32), (V.SIZE * up, V.SIZE * up), interpolation=cv2.INTER_CUBIC) > 0.5
-    cl = [(p, w) for p, w in V.centerlines(big, up, eps=0.4) if len(p) >= 2]
+    cl = [p for p, _w in V.centerlines(big, up, eps=0.4) if len(p) >= 2]
     used = set()
     out = []
     reach = cfg.get('leader_reach', 6)
     for box in boxes:
         cands = []
-        for i, (p, w) in enumerate(cl):
+        for i, p in enumerate(cl):
             if i in used:
                 continue
             for P in (p, p[::-1]):
                 d0, d1 = _box_dist(P[0], box), _box_dist(P[-1], box)
                 inside = sum(_box_dist(P[0] + (P[-1] - P[0]) * f, box) == 0 for f in np.linspace(0, 1, 9))
                 if d0 <= reach and d1 > d0 + 4 and inside <= 1:
-                    cands.append((i, P, w))
+                    cands.append((i, P))
         best = None
-        for i, P, w in cands:
-            got = _follow(cl, used | {i}, P, w, th, cfg)
-            if got and (best is None or got[2] > best[2]):
+        for i, P in cands:
+            got = _follow(cl, used | {i}, P, th, cfg)
+            if got and (best is None or got[1] > best[1]):
                 best = got + (i,)
         if best is None:
             out.append(None)
             continue
-        ap, wm, _, taken, i = best
+        ap, _, taken, i = best
         used |= taken | {i}
-        out.append((ap, wm))
+        out.append(ap)
     return out
+
+
+def given_leader(ratio, path):
+    """A leader whose path the map's data gives (label end first): each of its
+    straight strokes moved sideways onto the ridge of the painted one, by at
+    most a pixel and a half, and the corners where the moved strokes meet.
+    Returns the points as find_leaders does."""
+    th = V.thin_dark(ratio, r=2)
+    pts = np.asarray(path, np.float64)
+    offs = np.arange(-1.5, 1.51, 0.25)
+    lines = []
+    for a, b in zip(pts[:-1], pts[1:]):
+        d = _unit(b - a)
+        n = np.array([-d[1], d[0]])
+        best = []
+        for f in np.linspace(0.15, 0.85, 9):
+            q = a + (b - a) * f
+            v, o = max((_bilinear(th, *(q + n * o - 0.5)), -abs(o), o) for o in offs)[0::2]
+            if v > 0:
+                best.append(o)
+        o = float(np.median(best)) if best else 0.0
+        lines.append((a + n * o, b + n * o, d))
+    out = [lines[0][0]]
+    for (a0, b0, d0), (a1, _b1, d1) in zip(lines[:-1], lines[1:]):
+        m = np.array([d0, -d1]).T
+        out.append(a0 + d0 * np.linalg.solve(m, a1 - a0)[0] if abs(np.linalg.det(m)) > 1e-3 else (b0 + a1) / 2)
+    out.append(lines[-1][1])
+    return np.array(out)
 
 
 def trace_lines(resid, edge_band, fill_core, t_line, cfg):
@@ -1350,9 +1388,17 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
         g = lab.get('group') or f'#{i}'
         if sty(lab) != 'caps':
             named.setdefault(g, []).append(i)
+    # a place in the zone ("arrow": false) is no exit, however near an arrow it sits
+    named = {g: idx for g, idx in named.items() if all(labs[i].get('arrow', True) is not False for i in idx)}
     A = fams.get('arrow', C.ARROW)
     arrows = (find_arrows(V.ink_of(src, base), A, cfg, avoid=[lab['box'] for lab in labs])
               if cfg.get('arrows', True) else [])
+    # a head the map's data says is none (a leader's end, a road's mark), by its tip
+    arrows = [ar for ar in arrows
+              if all(np.hypot(*(ar['tip'] - np.asarray(p, float))) > 6 for p in cfg.get('not_arrows', []))]
+    # and one it says is there that the finder passed over (a faint one, or one
+    # boxed in by walls): the standard arrow fitted from its tip and tail
+    arrows += [given_arrow(V.ink_of(src, base), g['tip'], g['tail'], A) for g in cfg.get('more_arrows', [])]
     arrow_svg, owned = '', set()
     data['arrows'] = []
     if arrows:
@@ -1518,39 +1564,37 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     src_nt = erase(src, base, rm) if rm.any() else src
 
     # leaders: a label's line to what it names, found from the label, drawn
-    # as straight strokes and taken out of the picture like the text.  A label
-    # an arrow points to is an exit, and has none.
-    boxes, owners = [], []
+    # as straight strokes in the one stroke the game uses for every leader
+    # (C.LEADER) and taken out of the picture like the text.  A label
+    # an arrow points to is an exit, and has none.  A label's "leader" may be
+    # false (it has none) or the painted leader's path, label end first, where
+    # the finder would take a wall for it.
+    boxes, owners, given = [], [], []
     for gname in dict.fromkeys(lab.get('group') or f'#{i}' for i, lab in enumerate(labs)):
         idx = [i for i, lab in enumerate(labs) if (lab.get('group') or f'#{i}') == gname]
-        if gname in owned or any(labs[i].get('leader', sty(labs[i]) != 'caps') is False for i in idx):
+        path = [i for i in idx if isinstance(labs[i].get('leader'), list)]
+        if not path and (gname in owned or any(labs[i].get('leader', sty(labs[i]) != 'caps') is False
+                                                for i in idx)):
             continue
         bx = np.array([labs[i]['box'] for i in idx])
         boxes.append((bx[:, 0].min(), bx[:, 1].min(), bx[:, 2].max(), bx[:, 3].max()))
-        owners.append(idx[0])
+        owners.append(path[0] if path else idx[0])
+        given.append(labs[path[0]]['leader'] if path else None)
     leader_svg = ''
-    found = find_leaders(V.ink_of(src_nt, base), boxes, cfg) if boxes else []
+    ink_nt = V.ink_of(src_nt, base)
+    auto = [b for b, g in zip(boxes, given) if g is None]
+    auto_found = iter(find_leaders(ink_nt, auto, cfg) if auto else [])
+    found = [next(auto_found) if g is None else given_leader(ink_nt, g) for g in given]
     lrm = np.zeros((V.SIZE, V.SIZE), np.uint8)
     lpaths = []
-    rod = V.od(V.ink_of(src_nt, base))
-    broad = cv2.morphologyEx(rod.sum(-1), cv2.MORPH_OPEN, V.disk(2))
-    for own, lead in zip(owners, found):
-        if lead is None:
+    for own, pts in zip(owners, found):
+        if pts is None:
             continue
-        pts, w = lead
         band = np.zeros((V.SIZE, V.SIZE), np.uint8)
         cv2.polylines(band, [np.round((pts - 0.5) * 8).astype(np.int32).reshape(-1, 1, 2)], False, 1, 3,
                       lineType=cv2.LINE_8, shift=3)
-        length = float(np.hypot(*np.diff(pts, axis=0).T).sum())
-        # its ink, measured where it crosses bare paper
-        bare = band.astype(bool) & (broad < 0.15)
-        sel = bare if bare.sum() >= 6 else band.astype(bool)
-        tot = rod[sel].sum(0) * (band.sum() / max(sel.sum(), 1)) / max(w * length, 1e-6)
-        col = np.exp(-np.clip(tot, 0, 2.5))
         lrm |= cv2.dilate(band, np.ones((2, 2), np.uint8))
-        wq = max(0.6, round(w * 4) / 4)
-        lpaths.append(f'<path fill="none" stroke="{V.hexc(col)}" stroke-width="{wq:g}" stroke-linecap="round" '
-                      f'stroke-linejoin="round" d="{V.open_curve(pts, 1)}"/>')
+        lpaths.append(C.leader_svg(pts))
         labels_leader = [[round(float(x), 2), round(float(y), 2)] for x, y in pts]
         for lb in labels:
             if lb['text'] == labs[own]['text'] and lb.get('group') == labs[own].get('group'):
