@@ -37,6 +37,15 @@ COMPASS_BOX = (102, 110)
 BANNER_ZONE = {'main': (110, 36, 402, 100), 'city': (110, 36, 430, 100)}
 
 
+def kmeans(data, k, iters, eps, attempts):
+    """cv2.kmeans from k-means++ starts, seeded the same on every call: its
+    result hangs on its own data alone, not on what ran before it (one run's
+    maps share OpenCV's generator)."""
+    cv2.setRNGSeed(1)
+    return cv2.kmeans(data, k, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, iters, eps),
+                      attempts, cv2.KMEANS_PP_CENTERS)
+
+
 def load_maps_json():
     with open(os.path.join(HERE, 'maps.json'), encoding='utf-8') as f:
         return json.load(f)
@@ -733,8 +742,7 @@ def icons_svg(src, icons, cfg, group=True):
         allm |= m
     px = ls[allm].astype(np.float32)
     K = int(min(cfg.get('icon_colours', 4), len(px)))
-    _, assign, cen = cv2.kmeans(px, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.1),
-                                5, cv2.KMEANS_PP_CENTERS)
+    _, assign, cen = kmeans(px, K, 50, 0.1, 5)
     cls = np.full(src.shape[:2], -1, np.int32)
     cls[allm] = assign.ravel()
     order = np.argsort(-cen[:, 0])
@@ -1132,8 +1140,7 @@ def trace_lines(resid, edge_band, fill_core, t_line, cfg):
     K = min(cfg.get('line_colours', 20), len(cols))
     if K > 1:
         labc = cv2.cvtColor(peaks.reshape(-1, 1, 3), cv2.COLOR_RGB2LAB).reshape(-1, 3)
-        _, assign, _ = cv2.kmeans(labc, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.1),
-                                  4, cv2.KMEANS_PP_CENTERS)
+        _, assign, _ = kmeans(labc, K, 50, 0.1, 4)
         assign = assign.ravel()
     else:
         assign = np.zeros(len(cols), int)
@@ -1209,8 +1216,7 @@ def patches(src, rec, cfg, keep_out=None):
     sm = cv2.GaussianBlur(ls, (0, 0), 0.7)
     px = sm[m].astype(np.float32)
     K = int(min(cfg.get('patch_colours', 12), max(1, len(px) // 40)))
-    _, assign, cen = cv2.kmeans(px, K, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.2),
-                                3, cv2.KMEANS_PP_CENTERS)
+    _, assign, cen = kmeans(px, K, 30, 0.2, 3)
     lab = np.full(m.shape, -1, np.int32)
     lab[m] = assign.ravel()
     paths = []
@@ -1587,9 +1593,10 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
         for fam in ([styles[sty(lab)]] if sty(lab) in styles else list(V.FONTS)):
             fits[(i, fam)] = fit(lab, fam)
     face = {}
-    for style in {sty(lab) for lab in labs}:
+    # (sorted: a set's order changes from run to run, and so would a tie's winner)
+    for style in sorted({sty(lab) for lab in labs}):
         idx = [i for i, lab in enumerate(labs) if sty(lab) == style]
-        cands = {fam for (i, fam) in fits if i in idx}
+        cands = sorted({fam for (i, fam) in fits if i in idx})
         face[style] = max(cands, key=lambda fam: sum((fits[(i, fam)] or {}).get('score', 0) for i in idx))
     chosen = [fits[(i, face[sty(lab)])] for i, lab in enumerate(labs)]
     # a label that fits badly (a line runs through its box) is refit at the
