@@ -2,6 +2,7 @@
 
     python tools/vector/build.py base             families, paper, frame, compass, ribbon, arrow
     python tools/vector/build.py boxes KEY...     where text seems to be, to write labels from
+    python tools/vector/build.py icons [KEY...]   match the shop icons to the components (city maps)
     python tools/vector/build.py map [KEY...]     vector maps (default: every map in maps.json)
     python tools/vector/build.py review           the side-by-side review page
     python tools/vector/build.py all              base, map, review
@@ -693,12 +694,25 @@ def find_icons(src, base, cfg):
         m = V.clean_mask(m, 1, 64)
         ys, xs = np.nonzero(m)
         icons.append((m, (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)))
-    return icons
+    # one tile holds several navy pieces (the keys' rings and stems); they grow into the same box
+    kept = []
+    for m, b in icons:
+        cx, cy = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        for i, (km, kb) in enumerate(kept):
+            if abs(cx - (kb[0] + kb[2]) / 2) < 8 and abs(cy - (kb[1] + kb[3]) / 2) < 8:
+                if m.sum() > km.sum():
+                    kept[i] = (m, b)
+                break
+        else:
+            kept.append((m, b))
+    return kept
 
 
-def icons_svg(src, icons, cfg):
+def icons_svg(src, icons, cfg, group=True):
     """Each icon in a few flat colours, shared by all the map's icons: lightest
-    underneath, each colour a touch wider than its edge so none shows a seam."""
+    underneath, each colour a touch wider than its edge so none shows a seam.
+    The traced fallback for an icon the library does not know.  group=False
+    returns the paths alone, so they can sit in another icon group."""
     if not icons:
         return ''
     ls = cv2.cvtColor(src.astype(np.float32), cv2.COLOR_RGB2LAB)
@@ -719,7 +733,189 @@ def icons_svg(src, icons, cfg):
         d = V.outline(field, level=0.4, eps=0.06, corner_deg=40, min_area=0.2)
         if d:
             out.append(f'<path fill-rule="evenodd" fill="{V.hexc(np.clip(rgb, 0, 1))}" d="{d}"/>')
-    return f'<g id="icons">{"".join(out)}</g>'
+    body = ''.join(out)
+    if not body:
+        return ''
+    return f'<g id="icons">{body}</g>' if group else body
+
+
+# Shop and guild icons are the shared components in components.py.  Each one
+# the finder sees is matched against every component at every scale it may be
+# drawn at; the closest (in plain colour difference over its tile and shadow)
+# is placed.  Above ICON_RMS nothing fits, and the icon is traced instead (the
+# game's compression and paper tint leave even a right match near 0.1-0.15).
+ICON_RMS = 0.2
+ICON_SCALES = tuple(round(float(s), 2) for s in np.arange(0.7, 1.751, 0.05))
+_ICON_TPL = {}
+
+
+def _icon_tile(src, box):
+    """A shop tile is a square of cream or of navy.  An exit arrow the finder
+    also catches is a thin stroke, and has neither."""
+    x0, y0, x1, y1 = box
+    c = src[y0:y1, x0:x1]
+    if c.size == 0 or min(c.shape[:2]) < 8:
+        return False
+    L = 0.2126 * c[..., 0] + 0.7152 * c[..., 1] + 0.0722 * c[..., 2]
+    return float((L > 0.84).mean()) > 0.17 or float((L < 0.36).mean()) > 0.17
+
+
+def icon_templates():
+    """Every component at every scale: its colours, and a mask of the pixels it
+    covers whole (the tile and its shadow), keyed (name, scale)."""
+    if _ICON_TPL:
+        return _ICON_TPL
+    for name, (st, _svg) in C.GLYPHS.items():
+        x0, y0, x1, y1 = C.ICON_GRID[st]
+        inner = C.icon_inner(name, C.ICON)
+        for s in ICON_SCALES:
+            n = int(math.ceil((x1 - x0 + 1) * s))
+            svg = (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                   f'width="{n}" height="{n}" viewBox="{x0} {y0} {_fnum(n / s)} {_fnum(n / s)}">{inner}</svg>')
+            rgba = V.render(svg, size=n)
+            mask = (rgba[..., 3] > 0.99).astype(np.float32)
+            _ICON_TPL[(name, s)] = (np.ascontiguousarray(rgba[..., :3]), np.ascontiguousarray(np.dstack([mask] * 3)))
+    return _ICON_TPL
+
+
+def _fnum(v):
+    return f'{v:.4f}'.rstrip('0').rstrip('.')
+
+
+def _icon_window(img, cx, cy, rad):
+    """A square of the picture centred on (cx, cy), and the image position of
+    its top-left.  The picture is padded, so a tile on the edge still matches."""
+    pad = rad + 2
+    padded = np.pad(img, ((pad, pad), (pad, pad), (0, 0)), mode='edge')
+    ox, oy = int(round(cx)) - rad, int(round(cy)) - rad
+    win = padded[oy + pad:oy + pad + 2 * rad, ox + pad:ox + pad + 2 * rad]
+    return np.ascontiguousarray(win.astype(np.float32)), ox, oy
+
+
+def _vertex(a, b, c):
+    """Where a parabola through three equally spaced values has its turn, -0.5..0.5."""
+    den = a - 2 * b + c
+    return float(np.clip(0.5 * (a - c) / den, -0.5, 0.5)) if den > 1e-12 else 0.0
+
+
+def match_icon(src, box, tpls):
+    """The component that sits on this box: its type, the tile's top-left corner
+    (x, y) in map pixels, its scale and how far it is off (RMS colour, 0..1)."""
+    bx, by = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
+    win, ox, oy = _icon_window(src, bx, by, 22)
+    per = {}     # name -> {scale: (rms, loc, surface)}
+    for (name, s), (t, m) in tpls.items():
+        if t.shape[0] >= win.shape[0] - 2:
+            continue
+        res = cv2.matchTemplate(win, t, cv2.TM_SQDIFF, mask=m)
+        res = np.nan_to_num(res, nan=1e9, posinf=1e9) / max(float(m.sum()), 1.0)
+        v, _, loc, _ = cv2.minMaxLoc(res)
+        per.setdefault(name, {})[s] = (math.sqrt(max(v, 0.0)), loc, res)
+    if not per:
+        return None
+    ranked = sorted(per, key=lambda n: min(r[0] for r in per[n].values()))
+    name = ranked[0]
+    scales = sorted(per[name])
+    i = min(range(len(scales)), key=lambda k: per[name][scales[k]][0])
+    s = scales[i]
+    rms, (px, py), res = per[name][s]
+    ds = 0.0
+    if 0 < i < len(scales) - 1:
+        ds = _vertex(per[name][scales[i - 1]][0], rms, per[name][scales[i + 1]][0]) * (scales[i + 1] - s)
+    dx = _vertex(res[py, px - 1], res[py, px], res[py, px + 1]) if 0 < px < res.shape[1] - 1 else 0.0
+    dy = _vertex(res[py - 1, px], res[py, px], res[py + 1, px]) if 0 < py < res.shape[0] - 1 else 0.0
+    gx0, gy0 = C.ICON_GRID[C.GLYPHS[name][0]][:2]
+    x = ox + px + dx - gx0 * s
+    y = oy + py + dy - gy0 * s
+    second = None
+    if len(ranked) > 1:
+        n2 = ranked[1]
+        second = (n2, round(min(r[0] for r in per[n2].values()), 4))
+    return {'type': name, 'x': float(x), 'y': float(y), 'scale': float(s + ds), 'rms': float(rms),
+            'centre': (float(x + 8 * (s + ds)), float(y + 8 * (s + ds))), 'second': second}
+
+
+def place_icons(src, icons, tpls):
+    """Split the finder's hits into placed components, ones to trace, and the
+    arrows it also picked up (those stay in the picture for the line pass)."""
+    placed, missed, skipped = [], [], []
+    for m, box in icons:
+        if not _icon_tile(src, box):
+            skipped.append(box)
+            continue
+        hit = match_icon(src, box, tpls)
+        if hit is None or hit['rms'] > ICON_RMS:
+            missed.append((m, box, hit))
+            continue
+        if any(abs(h['centre'][0] - hit['centre'][0]) < 4 and abs(h['centre'][1] - hit['centre'][1]) < 4
+               for h in placed):
+            continue
+        hit['mask'] = m
+        hit['box'] = box
+        placed.append(hit)
+    return placed, missed, skipped
+
+
+def _icon_ref(src, x, y, s, n=28, at=6):
+    """The game's icon resampled to scale 1, its tile's corner at (at, at) of an
+    n x n crop: what icon_lab.py compares the components with."""
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    sx = (x + (xx + 0.5 - at) * s - 0.5).astype(np.float32)
+    sy = (y + (yy + 0.5 - at) * s - 0.5).astype(np.float32)
+    return cv2.remap(src.astype(np.float32), sx, sy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+
+
+def cmd_icons(a):
+    """Match every icon on the city maps (or the maps named) to the components,
+    report how well each type fits, and save each type's median, the
+    references icon_lab.py draws against."""
+    base_dir = os.path.join(a.build, 'base')
+    fams = json.load(open(os.path.join(base_dir, 'families.json'), encoding='utf-8'))
+    keys = a.keys or sorted(k for k, v in fams['map_family'].items() if v == 'city')
+    out = os.path.join(base_dir, 'icons')
+    os.makedirs(out, exist_ok=True)
+    tpls = icon_templates()
+    t0 = time.time()
+    by, missed = {}, []
+    for key in keys:
+        raw_p = os.path.join(a.raw, key + '.png')
+        base_p = os.path.join(base_dir, f'template-{fams["map_family"].get(key, "city")}.png')
+        if not (os.path.exists(raw_p) and os.path.exists(base_p)):
+            print(key, 'missing picture')
+            continue
+        src = V.load_rgb(raw_p)
+        placed, miss, _sk = place_icons(src, find_icons(src, V.load_rgb(base_p), {}), tpls)
+        for h in placed:
+            h['key'] = key
+            h['ref'] = _icon_ref(src, h['x'], h['y'], h['scale'])
+            by.setdefault(h['type'], []).append(h)
+        missed += [(key, b, hit) for _m, b, hit in miss]
+    # a type matched nowhere this time keeps the reference it had
+    rp = os.path.join(out, 'refs.json')
+    meta = json.load(open(rp, encoding='utf-8')) if os.path.exists(rp) else {}
+    print(f'{"type":10} {"n":>3}  rms med/max  scales  close second')
+    for name in C.GLYPHS:
+        hits = by.get(name, [])
+        if not hits:
+            print(f'{name:10}   0')
+            continue
+        native = [h for h in hits if abs(h['scale'] - 1) < 0.03] or hits
+        V.save_rgb(os.path.join(out, f'ref_{name}.png'), np.median(np.stack([h['ref'] for h in native]), 0))
+        rms = [h['rms'] for h in hits]
+        sc = sorted({round(h['scale'], 2) for h in hits})
+        close = [h['second'] for h in hits if h['second'] and h['second'][1] < h['rms'] * 1.25]
+        print(f'{name:10} {len(hits):3}  {np.median(rms):.3f}/{max(rms):.3f}  {sc[0]}-{sc[-1]}'
+              + (f'  {len(close)} close: {sorted({c[0] for c in close})}' if close else ''))
+        meta[name] = {'style': C.GLYPHS[name][0], 'n': len(native),
+                      'members': [[h['key'], round(h['x'], 2), round(h['y'], 2), round(h['scale'], 3),
+                                   round(h['rms'], 4)] for h in hits]}
+    with open(os.path.join(out, 'refs.json'), 'w', encoding='utf-8') as fo:
+        json.dump(meta, fo, indent=1)
+    print(f'unmatched {len(missed)}')
+    for key, b, hit in missed:
+        print(f'  {key} {list(b)} best={None if hit is None else hit["type"]} '
+              f'{None if hit is None else round(hit["rms"], 3)}')
+    print(f'icons: {sum(len(v) for v in by.values())} placed, {time.time() - t0:.0f}s -> {out}')
 
 
 def _unit(v):
@@ -1190,15 +1386,55 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
         src = erase(src, base, footprint(drawn, 2) | pale)
         arrow_svg = f'<g id="arrows" style="mix-blend-mode:multiply">{"".join(parts)}</g>'
 
-    # icons: traced in flat colour, then taken out of the picture
+    # icons: the shared tile, placed where it matches and taken out of the picture.
+    # one the library does not know is traced, and listed as a fallback.  An arrow
+    # the finder also caught is left for the lines.
     icons = find_icons(src, base, cfg) if cfg.get('icons', True) else []
-    icon_svg = icons_svg(src, icons, cfg)
-    if icons:
-        im = np.zeros((V.SIZE, V.SIZE), np.uint8)
-        for m, _ in icons:
-            im |= m.astype(np.uint8)
-        src = erase(src, base, cv2.dilate(im, np.ones((3, 3), np.uint8)))
-    data['icons'] = [list(b) for _, b in icons]
+    placed, missed, skipped = place_icons(src, icons, icon_templates()) if icons else ([], [], [])
+    bits = []
+    if placed:
+        defs.append(C.icon_defs(C.ICON, sorted({h['type'] for h in placed})))
+        bits.append(''.join(C.icon_use(h['type'], h['x'], h['y'], h['scale']) for h in placed))
+    if missed:
+        bits.append(icons_svg(src, [(m, b) for m, b, _h in missed], cfg, group=False))
+    icon_svg = f'<g id="icons">{"".join(bits)}</g>' if any(bits) else ''
+    wipe = np.zeros((V.SIZE, V.SIZE), np.uint8)
+    for h in placed:
+        wipe |= h['mask'].astype(np.uint8)
+        gx0, gy0, gx1, gy1 = C.ICON_GRID[C.GLYPHS[h['type']][0]]
+        x, y, s = h['x'], h['y'], h['scale']
+        xa, ya = int(math.floor(x + gx0 * s)) - 1, int(math.floor(y + gy0 * s)) - 1
+        xb, yb = int(math.ceil(x + (gx1 + 1) * s)) + 2, int(math.ceil(y + (gy1 + 1) * s)) + 2
+        wipe[max(0, ya):min(V.SIZE, yb), max(0, xa):min(V.SIZE, xb)] = 1
+    for m, _b, _h in missed:
+        wipe |= m.astype(np.uint8)
+    if wipe.any():
+        src = erase(src, base, cv2.dilate(wipe, np.ones((3, 3), np.uint8)))
+    data['icons'] = []
+    for h in placed:
+        data['icons'].append({
+            'type': h['type'], 'box': [int(v) for v in h['box']],
+            'centre': [round(float(h['centre'][0]), 2), round(float(h['centre'][1]), 2)],
+            'corner': [round(h['x'], 2), round(h['y'], 2)], 'scale': round(h['scale'], 3),
+            'rms': round(h['rms'], 4)})
+    for _m, b, hit in missed:
+        rec = {'type': None, 'box': [int(v) for v in b], 'fallback': True,
+               'centre': [round((b[0] + b[2]) / 2, 2), round((b[1] + b[3]) / 2, 2)]}
+        if hit:
+            rec['best'] = hit['type']
+            rec['rms'] = round(float(hit['rms']), 4)
+        data['icons'].append(rec)
+    if placed or missed or skipped:
+        by = {}
+        for h in placed:
+            by.setdefault(h['type'], []).append(h['rms'])
+        brief = ', '.join(f'{n} {float(np.median(s)):.2f}' for n, s in sorted(by.items()))
+        print(f'  icons: {len(placed)} [{brief}]')
+        for _m, b, hit in missed:
+            print(f'  icon fallback {b} best={None if hit is None else hit["type"]} '
+                  f'{None if hit is None else round(hit["rms"], 3)}')
+        if skipped:
+            print(f'  icons left (not a tile): {len(skipped)}')
 
     # text: fitted, then taken out of the picture so nothing else traces it
     ratio = V.ink_of(src, base)
@@ -1482,7 +1718,7 @@ def cmd_review(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['base', 'boxes', 'map', 'review', 'all'])
+    ap.add_argument('cmd', choices=['base', 'boxes', 'icons', 'map', 'review', 'all'])
     ap.add_argument('keys', nargs='*')
     ap.add_argument('--build', default=os.path.join(HERE, 'build'))
     ap.add_argument('--raw', default=None)
@@ -1492,6 +1728,8 @@ def main():
         cmd_base(a)
     if a.cmd == 'boxes':
         cmd_boxes(a)
+    if a.cmd == 'icons':
+        cmd_icons(a)
     if a.cmd in ('map', 'all'):
         cmd_map(a)
     if a.cmd in ('review', 'all'):
