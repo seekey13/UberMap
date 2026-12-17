@@ -39,6 +39,9 @@ import resvg_py
 # The game's grid: a 16 px border, then 15 cells of 32 px (lib/zonegrid.lua).
 GRID0, CELL, NCELL = 16, 32, 15
 SIZE = 512
+# Inside the grid's inner lines (x0, y0, x1, y1): the only place a map draws.
+# The frame, the ruler and the paper own everything outside it.
+INSIDE = (GRID0 + 1, GRID0 + 1, GRID0 + NCELL * CELL, GRID0 + NCELL * CELL)
 
 FONT_DIR = 'C:/Windows/Fonts'
 # SVG family -> (regular file, italic file).  All ship with Windows, so the
@@ -434,7 +437,29 @@ def frame_rects():
                 R.append(('bar%d' % half, 'v', band0, a + 1, band0 + 3, a + 16))
         R.append(('tick', 'h', hi, band0, hi + 1, band0 + 3))
         R.append(('tick', 'v', band0, hi, band0 + 3, hi + 1))
+    # every cell's line, the inner lines too, on past the bars to the paper's
+    # edge: each ruler letter sits in a box of its own
+    for i in range(NCELL + 1):
+        t = lo + i * CELL
+        R.append(('rule', 'h', t, 0, t + 1, 12))
+        R.append(('rule', 'h', t, hi + 5, t + 1, SIZE))
+        R.append(('rule', 'v', 0, t, 12, t + 1))
+        R.append(('rule', 'v', hi + 5, t, SIZE, t + 1))
     return R
+
+
+def margin_mask():
+    """Everything outside the grid's inner lines (see INSIDE)."""
+    m = np.ones((SIZE, SIZE), bool)
+    x0, y0, x1, y1 = INSIDE
+    m[y0:y1, x0:x1] = False
+    return m
+
+
+def inside_clip(cid='inside'):
+    """A clipPath that keeps a layer inside the grid's inner lines."""
+    x0, y0, x1, y1 = INSIDE
+    return f'<clipPath id="{cid}"><rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}"/></clipPath>'
 
 
 def ruler_boxes():

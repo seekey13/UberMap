@@ -285,6 +285,7 @@
   "246_0": {
    "name": "Port Jeuno",
    "note": "City family: the airship docks, four exits. Known: the docks' names run vertically, so they are traced, and come out smudged.",
+   "main_ink": "orange",
    "labels": [
     { "text": "Port Jeuno", "style": "caps", "box": [212, 57, 314, 74] },
     { "text": "Qufim Island", "style": "roman", "box": [130, 132, 216, 149] },
@@ -304,6 +305,7 @@
    "name": "Aht Urhgan Whitegate",
    "note": "City family [ToAU]: dense labels, the ports in a blue-grey wash, gold door tiles. Known: the washes are missing, the gold tiles are blobby, the vertical gate names are smudged, and five faint italic names fit poorly.",
    "more_arrows": [{"tip": [157, 336.3], "tail": [178.3, 336.3]}],
+   "hue_min": 40,
    "labels": [
     { "text": "Aht Urhgan Whitegate", "style": "caps", "box": [158, 56, 357, 72] },
     { "text": "Port Ephramad", "style": "italic", "box": [231, 121, 327, 136] },

@@ -1432,7 +1432,10 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     if os.path.exists(burnt_p):
         burnt = cv2.imread(burnt_p, cv2.IMREAD_GRAYSCALE) > 0
         src = np.where(burnt[..., None], base, src)
-    defs = [V.soft_filter(cfg.get('blur', 0.2))]
+    # outside the grid is the frame's alone: whatever the picture has there (a
+    # torn edge, a burn, a speck behind a ruler letter) is nothing to trace
+    src = np.where(V.margin_mask()[..., None], base, src)
+    defs = [V.soft_filter(cfg.get('blur', 0.2)), V.inside_clip()]
     data = {'key': key, 'name': cfg.get('name', ''), 'family': f}
 
     # compass: the symbol, wherever it best matches
@@ -1740,10 +1743,14 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
     fill_core = np.zeros_like(fmask)
     moved = np.zeros_like(fmask)  # where a fill's edge left the picture's for the ground's
     if fmask.any():
-        classes, names = (hue_classes(ink, fmask, cfg.get('fill_min', 60)) if cfg.get('fill_hues', True)
-                          else ([fmask], ['ink']))
+        # an ink counts with 'hue_min' pixels of its hue (default: fill_min), and
+        # the map's main ink is the biggest, or the one 'main_ink' names: two
+        # inks of nearly one size (Port Jeuno's ways and pools) can go either way
+        classes, names = (hue_classes(ink, fmask, cfg.get('hue_min', cfg.get('fill_min', 60)))
+                          if cfg.get('fill_hues', True) else ([fmask], ['ink']))
         close = V.disk(cfg.get('fill_close', 2))
-        biggest = max(range(len(classes)), key=lambda i: classes[i].sum())
+        biggest = (names.index(cfg['main_ink']) if cfg.get('main_ink') in names
+                   else max(range(len(classes)), key=lambda i: classes[i].sum()))
         # the map's main ink must be broad to count as a fill; another ink is
         # there because of its hue, and may be as narrow as a pool
         for i in range(len(classes)):
@@ -1845,10 +1852,15 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
 
     sym_svg = f'<g id="symbols" style="mix-blend-mode:multiply">{symbols}</g>' if symbols else ''
     text_svg = f'<g id="text" style="mix-blend-mode:multiply">{"".join(texts)}</g>' if texts else ''
+    # and each layer clipped to inside the grid, so nothing reaches the ruler.
+    # (Each on its own: one clipped group round them all would blend them
+    # inside it, not with the paper.)
+    layers = [light_svg, fills_svg, lines_svg, patch_svg, leader_svg, arrow_svg, sym_svg, icon_svg, text_svg]
+    assert all(s.startswith('<g ') for s in layers if s)
+    content = ''.join('<g clip-path="url(#inside)" ' + s[3:] for s in layers if s)
     inner = (f'<defs>{"".join(defs)}</defs>'
              f'<image id="paper" href="paper.png" width="512" height="512"/>'
-             f'{frame}{light_svg}{fills_svg}{lines_svg}{patch_svg}{leader_svg}{arrow_svg}{sym_svg}{icon_svg}'
-             f'{text_svg}')
+             f'{frame}{content}')
     data['svg'] = V.svg_doc(inner, extra=f' data-map="{key}"')
     return data
 
