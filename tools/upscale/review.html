@@ -218,8 +218,14 @@
     <button class="btn" id="copy">Copy all feedback</button>
     <button class="btn" id="save">Save as file</button>
   </div>
-  <div class="hint" id="copied">Paste it into the chat. Verdicts, marks and notes stay in this browser, rebuild after rebuild.</div>
+  <div class="hint" id="copied">Paste it into the chat.</div>
   <textarea id="out" readonly hidden></textarea>
+  <div class="acts">
+    <button class="btn" id="backup" title="Download every verdict, mark and note as a file you can load again">Back up progress</button>
+    <button class="btn" id="restore" title="Load a file made with Back up progress">Restore a backup</button>
+  </div>
+  <input type="file" id="restore-file" accept=".json,application/json" hidden>
+  <div class="hint" id="backed">Verdicts, marks and notes save in this browser as you work, rebuild after rebuild. A backup keeps them if the browser's data is cleared, or moves them to another browser.</div>
   <h3>Measures</h3>
   <table class="m" id="t-metrics"></table>
   <div class="hint">Against the game's map, with the upscale shrunk to its size. Offsets are in game-map pixels: one is four of the upscale's.</div>
@@ -788,6 +794,47 @@ $('#save').onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
+// ---- progress backup ----------------------------------------------------------------
+
+function tally(s) {
+  const v = Object.values(s).filter(e => e && typeof e === 'object');
+  const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+  return `${v.filter(e => e.verdict === 'approved').length} approved, ` +
+    `${v.filter(e => e.verdict === 'changes').length} needing work, ` +
+    `${n(v.reduce((t, e) => t + (e.marks || []).length, 0), 'mark')}, ` +
+    `${n(v.filter(e => (e.notes || '').trim()).length, 'note')}`;
+}
+$('#backup').onclick = () => {
+  const now = new Date();
+  const p = x => String(x).padStart(2, '0');
+  const body = JSON.stringify({ kind: KEY, saved: now.toISOString(), build: BUILD.commit || '', store }, null, 1);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
+  a.download = `upscale-review-progress-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $('#backed').textContent = `Backed up: ${tally(store)}. The file is in your downloads.`;
+};
+$('#restore').onclick = () => $('#restore-file').click();
+$('#restore-file').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  let data = null;
+  try { data = JSON.parse(await f.text()); } catch { /* not JSON */ }
+  if (!data || data.kind !== KEY || !data.store || typeof data.store !== 'object') {
+    $('#backed').textContent = `${f.name} isn't a backup from this page.`;
+    return;
+  }
+  const when = data.saved ? new Date(data.saved).toLocaleString() : 'an unknown time';
+  if (!confirm(`Restore the backup from ${when}?\n\nIt holds ${tally(data.store)}.\n` +
+    `It replaces what this browser holds now: ${tally(store)}.`)) return;
+  for (const k of Object.keys(store)) delete store[k];
+  Object.assign(store, data.store);
+  save(); pick(cur);
+  $('#backed').textContent = `Restored from ${f.name}: ${tally(store)}.`;
+};
+
 const MODES = ['swipe', 'side', 'blend', 'diff', 'ref', 'ai'];
 addEventListener('keydown', e => {
   const typing = e.target.closest && e.target.closest('textarea, input:not([type=checkbox]), select');
