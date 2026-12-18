@@ -31,6 +31,8 @@
   .card .meta { color: var(--dim); font-size: 12px; }
   .card .mkc { color: var(--mark); }
   .card .use { color: var(--accent); }
+  .card .prob, .side .prob { color: var(--mark); }
+  .card .minor, .side .minor { color: var(--warn); }
   .card .ins, .side .ins { color: var(--ok); }
   .card .ins.stale, .side .ins.stale { color: var(--warn); }
   .card.wait .nm { color: var(--dim); font-weight: 400; }
@@ -153,6 +155,7 @@
     <div class="row">
       <select id="show" title="Which maps to list">
         <option value="all">All maps</option>
+        <option value="flag">Flagged problems</option>
         <option value="used">In UberMap now</option>
         <option value="todo">To review</option>
         <option value="changes">Needs work</option>
@@ -164,6 +167,7 @@
       <select id="sort" title="Order">
         <option value="zone">Zone order</option>
         <option value="name">By name</option>
+        <option value="score">Biggest problems first</option>
         <option value="worst">Most changed cell first</option>
         <option value="de">Most colour change first</option>
         <option value="shift">Most shifted first</option>
@@ -176,11 +180,7 @@
 <section class="main">
   <div class="bar">
     <div class="seg" id="modes">
-      <button data-m="swipe" class="on" title="1">Swipe</button><button data-m="side" title="2">Side by side</button><button data-m="blend" title="3">Blend</button><button data-m="diff" title="4">Difference</button><button data-m="ref" title="5">Before</button><button data-m="ai" title="6">AI</button>
-    </div>
-    <span class="lbl">Before is</span>
-    <div class="seg" id="refs">
-      <button data-r="game" class="on">Game map</button><button data-r="remapster" title="The Remapster art UberMap draws this sheet with now">Remapster</button>
+      <button data-m="swipe" class="on" title="1">Swipe</button><button data-m="side" title="2">Side by side</button><button data-m="blend" title="3">Blend</button><button data-m="diff" title="4">Difference</button><button data-m="ref" title="5">Game map</button><button data-m="ai" title="6">AI</button>
     </div>
     <div class="seg" id="zooms">
       <button data-z="1">Fit</button><button data-z="2">2×</button><button data-z="4">4×</button><button data-z="8">8×</button>
@@ -240,7 +240,7 @@ const save = () => localStorage.setItem(KEY, JSON.stringify(store));
 const entry = k => (store[k] = store[k] || {});
 const marksOf = k => (store[k] && store[k].marks) || [];
 
-let cur = 0, mode = 'swipe', ref = 'game', z = 1, tx = 0, ty = 0, split = 0.5;
+let cur = 0, mode = 'swipe', z = 1, tx = 0, ty = 0, split = 0.5;
 let blendV = 50, gainV = 3;
 let pinMode = false, space = false, sel = null;
 let order = [], view = [];
@@ -274,6 +274,7 @@ function passes(m) {
   const q = $('#q').value.trim().toLowerCase();
   if (q && !(m.name.toLowerCase().includes(q) || m.key === q || String(m.zone) === q || m.key.startsWith(q + '_'))) return false;
   switch ($('#show').value) {
+    case 'flag': return !!(m.m && m.m.problems && m.m.problems.length);
     case 'used': return !!m.used;
     case 'todo': return !!m.ai && !stateOf(m);
     case 'changes': return stateOf(m) === 'changes';
@@ -287,6 +288,7 @@ function passes(m) {
 function sortKey(m) {
   const t = m.m;
   switch ($('#sort').value) {
+    case 'score': return t ? -(t.score || 0) : 1;
     case 'worst': return t ? -t.worst : 1;
     case 'de': return t ? -t.de_mean : 1;
     case 'shift': return t ? -Math.max(t.shift, t.local) : 1;
@@ -305,7 +307,9 @@ function metaLine(m) {
   const t = m.m;
   if (!m.ai) return 'waiting for Grok';
   if (!t) return 'not measured';
-  return `ΔE ${t.de_mean} · cell ${t.worst} · ${Math.max(t.shift, t.local).toFixed(1)} px`;
+  const p = (t.problems || []).length ? ` · <span class="prob">${t.problems.join(', ')}</span>` : '';
+  const mi = (t.minor || []).length ? ` · <span class="minor">${t.minor.join(', ')}</span>` : '';
+  return `ΔE ${t.de_mean} · grid ${Math.round((t.grid ?? 1) * 100)}%${p}${mi}`;
 }
 
 function cards() {
@@ -322,7 +326,7 @@ function cards() {
     const n = marksOf(m.key).filter(k => !k.done).length;
     const b = st === 'approved' ? '<span class="badge approved">approved</span>'
       : st === 'changes' ? '<span class="badge changes">needs work</span>' : m.ai ? '<span class="badge">to review</span>' : '';
-    const use = m.used ? ` · <span class="use">${m.used === 'remapster' ? 'UberMap: Remapster' : 'in UberMap'}</span>` : '';
+    const use = m.used ? ' · <span class="use">in UberMap</span>' : '';
     const ins = m.inst ? ` · <span class="ins${m.inst.stale ? ' stale' : ''}">${m.inst.stale ? 'installed, older' : 'installed'}</span>` : '';
     return `<button class="card${i === cur ? ' on' : ''}${m.ai ? '' : ' wait'}" data-i="${i}">${b}<div class="nm">${esc(m.name)}</div>` +
       `<div class="meta">${m.key}${use}${ins} · ${metaLine(m)}` +
@@ -356,9 +360,7 @@ function side() {
   const m = M(), t = m.m, g = m.g;
   $('#t-name').textContent = m.name;
   $('#t-key').textContent = `map ${m.key} · zone ${m.zone}, map ${m.map}`;
-  $('#t-use').textContent = m.used === 'remapster' ? 'UberMap draws this sheet now with Remapster\'s art.'
-    : m.used === 'game' ? 'UberMap draws this sheet now with the game\'s own map.' : 'Not a sheet UberMap draws yet.';
-  // (as the baseline branch ships it, before any upscale went in)
+  $('#t-use').textContent = m.used ? 'A sheet UberMap draws.' : 'Not a sheet UberMap draws yet.';
   $('#t-file').textContent = m.aipath;
   const ti = $('#t-ins');
   ti.textContent = !m.inst ? '' : m.inst.stale
@@ -370,6 +372,18 @@ function side() {
   if (m.ai) rows.push(['Upscale', `${m.w} × ${m.h} · ${(m.kb / 1024).toFixed(1)} MB`]);
   else rows.push(['Upscale', 'not yet']);
   rows.push(['Game map', `${m.sw} × ${m.sw}`]);
+  const PROB = { scaled: 'scaled or cropped: the frame has moved', grid: 'grid lost', drawing: 'drawing changed',
+    moved: 'features moved', tone: 'colours drifted', border: 'ruler border damaged', paler: 'paper paler', redrawn: 'a few cells redrawn' };
+  if (t && t.problems) {
+    const pr = t.problems.map(x => `<span class="prob">${PROB[x] || x}</span>`)
+      .concat((t.minor || []).map(x => `<span class="minor">${PROB[x] || x}</span>`));
+    rows.push(['Problems', pr.join('<br>') || 'none found'], ['Problem score', t.score]);
+    rows.push(['Grid kept', `${Math.round(t.grid * 100)}%` + (t.grid_lost.length ? ` · ${t.grid_lost.length} line${t.grid_lost.length > 1 ? 's' : ''} lost` : '')],
+      ['Frame lands off by', `${t.geo_err} px` + (t.geo_err > 1 ? ` (scale ${t.geo[0]} × ${t.geo[2]})` : '')],
+      ['Drawing match, median', t.draw + (t.draw_bad.length ? ` · ${t.draw_bad.length} cell${t.draw_bad.length > 1 ? 's' : ''} off: ` +
+        t.draw_bad.slice(0, 6).map(c => zl(c, c)).join(' ') : '')],
+      ['Ruler border match', t.frame], ['Overall tone, ΔE', t.tone]);
+  }
   if (t) {
     rows.push(['Colour change, mean ΔE', t.de_mean], ['… 95th percentile', t.de_p95],
       ['Most-changed cell', zl(t.worst_at, `${t.worst_at || '-'} · ΔE ${t.worst}`)],
@@ -382,7 +396,6 @@ function side() {
   $('#t-metrics').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
   $('#t-metrics').querySelectorAll('a[data-cell]').forEach(a => a.onclick = () => zoomTo(cellBox(a.dataset.cell)));
   $('#notes').value = (store[m.key] || {}).notes || '';
-  $('#refs [data-r="remapster"]').disabled = !m.ref;
   verdictButtons();
   renderMarks();
 }
@@ -532,7 +545,7 @@ function setPin(on) {
   $('#pin').classList.toggle('on', on);
   $('#stage').classList.toggle('pinning', on);
   $('#hint').textContent = on ? 'Marking: click a spot or drag a box · Space+drag moves · Esc stops'
-    : 'Scroll zooms, drag moves · P or Shift+click marks · T flips Before/AI';
+    : 'Scroll zooms, drag moves · P or Shift+click marks · T flips game map/AI';
 }
 
 function zoomTo(m) {
@@ -548,10 +561,8 @@ function zoomTo(m) {
 
 // ---- the stage ----------------------------------------------------------------
 
-const refName = () => ref === 'remapster' && M().ref ? 'Remapster' : 'Game map';
 function refLayer() {
-  const m = M(), src = ref === 'remapster' && m.ref ? m.ref : m.src;
-  return `<div class="layer ref"><img src="${src}" alt="" draggable="false"></div>`;
+  return `<div class="layer ref"><img src="${M().src}" alt="" draggable="false"></div>`;
 }
 function aiSrc() {
   const m = M();
@@ -574,8 +585,8 @@ const over = gridLayer + marksLayer;
 
 function build() {
   const st = $('#stage');
-  const pix = $('#pix').checked && refName() === 'Game map' ? ' pix' : '';
-  const R = refName();
+  const pix = $('#pix').checked ? ' pix' : '';
+  const R = 'Game map';
   if (mode === 'side') {
     st.innerHTML = `<div class="vp${pix}">${tags(R)}<div class="wrap">${refLayer()}</div>${over}</div>` +
       `<div class="vp">${tags('AI upscale')}<div class="wrap">${aiLayer()}</div>${over}</div>`;
@@ -688,19 +699,13 @@ function setMode(m) {
   document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === m));
   build();
 }
-function setRef(r) {
-  ref = r;
-  document.querySelectorAll('#refs button').forEach(x => x.classList.toggle('on', x.dataset.r === r));
-  build();
-}
 
 function pick(i) {
   cur = i; sel = null;
-  if (ref === 'remapster' && !M().ref) setRef('game');
   cards(); side(); build();
   const c = document.querySelector(`.card[data-i="${i}"]`);
   if (c) c.scrollIntoView({ block: 'nearest' });
-  history.replaceState(null, '', '#' + M().key + (mode !== 'swipe' || ref !== 'game' ? '/' + mode : '') + (ref !== 'game' ? '/' + ref : ''));
+  history.replaceState(null, '', '#' + M().key + (mode !== 'swipe' ? '/' + mode : ''));
 }
 
 // ---- feedback out -----------------------------------------------------------------
@@ -720,7 +725,7 @@ function exportText() {
     if (s.verdict === 'approved') ok.push(m.key); else if (s.verdict === 'changes') redo.push(m.key);
     if (!s.verdict && !open.length && !notes) { if (m.ai) { rest++; if (m.used) restUsed++; } continue; }
     const v = s.verdict === 'approved' ? 'APPROVED' : s.verdict === 'changes' ? 'NEEDS WORK' : 'not judged';
-    const use = m.used === 'remapster' ? ', UberMap uses Remapster' : m.used === 'game' ? ', UberMap uses the game map' : '';
+    const use = m.used ? ', a sheet UberMap draws' : '';
     out.push(`${m.name} (${m.key}${use}): ${v}${fixed ? ` (${fixed} mark${fixed > 1 ? 's' : ''} ticked fixed)` : ''}`);
     if (notes) out.push('  ' + notes.replace(/\n/g, '\n  '));
     for (const [k, n] of open) {
@@ -740,7 +745,6 @@ function exportText() {
 }
 
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
-document.querySelectorAll('#refs button').forEach(b => b.onclick = () => { if (!b.disabled) setRef(b.dataset.r); });
 document.querySelectorAll('#zooms button').forEach(b => b.onclick = () => {
   const vp = document.querySelector('.vp');
   const r = vp.getBoundingClientRect();
@@ -795,7 +799,7 @@ addEventListener('keydown', e => {
   if (e.key === ' ') { e.preventDefault(); space = true; $('#stage').classList.add('space'); }
   else if (e.key === 'p' || e.key === 'P') setPin(!pinMode);
   else if (e.key === 'g' || e.key === 'G') { $('#grid').click(); }
-  else if (e.key === 't' || e.key === 'T') setMode(mode === 'ai' ? 'ref' : 'ai');
+  else if (e.key === 't' || e.key === 'T') setMode(mode === 'ai' ? 'ref' : 'ai');     // flip game map / AI
   else if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
   else if (e.key >= '1' && e.key <= '6') setMode(MODES[+e.key - 1]);
   else if (e.key === 'Delete' && sel) delMark(sel);
@@ -808,13 +812,8 @@ addEventListener('keyup', e => {
 addEventListener('resize', place);
 $('#stamp').textContent = `The game's map beside Grok's 2048 upscale. Built ${BUILD.time || '?'} from ${BUILD.commit || '?'}; run build_review.py again for new upscales.`;
 setPin(false);
-// index.html#89_0 opens that map; #89_0/side (or /blend, /diff, /ref, /ai) in that mode,
-// and #89_0/side/remapster against Remapster's art
-const [hk, hm, hr] = decodeURIComponent(location.hash.slice(1)).split('/');
-if (hr === 'remapster') {
-  ref = hr;
-  document.querySelectorAll('#refs button').forEach(x => x.classList.toggle('on', x.dataset.r === hr));
-}
+// index.html#89_0 opens that map; #89_0/side (or /blend, /diff, /ref, /ai) in that mode
+const [hk, hm] = decodeURIComponent(location.hash.slice(1)).split('/');
 if (hm && MODES.includes(hm)) {
   mode = hm;
   document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === hm));

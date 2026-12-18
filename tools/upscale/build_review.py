@@ -12,11 +12,11 @@ loads the images where they lie, by file:// URL, so nothing is copied; run this
 again to pick up upscales that arrived since.  A map with no upscale yet is
 listed as waiting, and the page still tries to load one when it is opened.
 
-"In UberMap" means a sheet the --baseline ref (main) ships art for, and the page's
-Remapster view shows that art, copied out of git into <out>/baseline: once
-tools/upscale/install.py has replaced a file in assets/zones, the working tree
-no longer has it.  tools/upscale/installed.json, which install.py keeps, says
-which upscales are in the addon and whether Grok has redone one since.
+"In UberMap" means a sheet the --baseline ref (main) ships art for: read from
+git rather than assets/zones, which gains upscales UberMap does not draw yet as
+tools/upscale/install.py installs them.  tools/upscale/installed.json, which
+install.py keeps, says which upscales are in the addon and whether Grok has
+redone one since.
 
 The measures, at the game map's own size (the upscale reduced to it by box
 averaging, both lightly blurred so dither and block noise do not count):
@@ -121,6 +121,153 @@ def cell_name(x, y, k):
     return None if c < 0 or r < 0 or c > 14 or r > 14 else f'{chr(65 + c)}-{r + 1}'
 
 
+MEASURES = 4                                 # bump when measure() changes, to measure everything again
+GRID = [16 + 32 * i for i in range(16)]     # the ruler's lines, in 512-map px: 1 px wide
+
+
+def blur(a, s):
+    """Gaussian blur of a 2-D float array, sigma s px."""
+    r = max(1, int(3 * s))
+    x = np.arange(-r, r + 1)
+    k = np.exp(-x * x / (2 * s * s))
+    k /= k.sum()
+    a = np.apply_along_axis(lambda v: np.convolve(np.pad(v, r, mode='edge'), k, 'valid'), 0, a)
+    return np.apply_along_axis(lambda v: np.convolve(np.pad(v, r, mode='edge'), k, 'valid'), 1, a)
+
+
+def grid_check(gs, ga, missing=None):
+    """Is the ruler still there?  gs, ga: the game map and the upscale in grey
+    at 1024 (the game's 1 px lines 2 px wide).  For each line, in each cell
+    length where the game map shows it, the upscale keeps it if a line at
+    least a third as dark lies within 2 game px of the same place.  Returns
+    the share of lengths kept, the lines lost (kept on under 40% of their
+    lengths, as 'x96'/'y240' in 512-map px), and the median offset.  A list
+    passed as missing gets (axis, line, cell) for each length not kept."""
+    lost, offs, n_all, n_kept = [], [], 0, 0
+
+    def contrast(M, X, y0, y1):
+        line = M[y0:y1, X:X + 2].mean()
+        return (M[y0:y1, X - 10:X - 5].mean() + M[y0:y1, X + 7:X + 12].mean()) / 2 - line
+
+    for axis, A, B in (('x', gs, ga), ('y', gs.T, ga.T)):
+        for g in GRID:
+            X, n, kept = 2 * g, 0, 0
+            for j in range(15):
+                y0, y1 = 2 * (16 + 32 * j) + 6, 2 * (16 + 32 * (j + 1)) - 6
+                cs = contrast(A, X, y0, y1)
+                if cs < 8:                  # hidden under the drawing in the game's own map
+                    continue
+                n += 1
+                cand = [(contrast(B, X + d, y0, y1), d) for d in range(-4, 5)]
+                ca, d = max(cand)
+                if ca >= max(5.0, cs / 3):
+                    kept += 1
+                    offs.append(d / 2)
+                elif missing is not None:
+                    missing.append((axis, g, j))
+            n_all, n_kept = n_all + n, n_kept + kept
+            if n >= 4 and kept < 0.4 * n:
+                lost.append(f'{axis}{g}')
+    return (n_kept / n_all if n_all else 1.0), lost, (float(np.median(offs)) if offs else 0.0)
+
+
+def drawing_check(gs, ga):
+    """Does the drawing match, cell by cell?  gs, ga: grey at 512.  The fine
+    detail of each (line work, lettering, icons: what is left after taking away
+    a 3 px blur, with the ruler's own lines blanked) is correlated cell by cell,
+    after a 1 px blur so a pixel of drift does not count.  Paper colour and
+    mottling are coarser than this and do not count.  Returns the median
+    correlation over cells that hold any drawing, the cells under 0.4 (worst
+    first), and the ruler border's correlation (the A-O, 1-15 lettering)."""
+    hs = blur(gs - blur(gs, 3), 1)
+    ha = blur(ga - blur(ga, 3), 1)
+    keep = np.ones_like(gs, bool)
+    for g in GRID:
+        keep[:, g - 1:g + 2] = False
+        keep[g - 1:g + 2, :] = False
+
+    def ncc(a, b):
+        d = math.sqrt(float((a * a).sum()) * float((b * b).sum()))
+        return float((a * b).sum()) / d if d > 0 else 1.0
+
+    cells, bad = [], []
+    for r in range(15):
+        for c in range(15):
+            y0, x0 = 16 + 32 * r, 16 + 32 * c
+            m = keep[y0:y0 + 32, x0:x0 + 32]
+            a, b = hs[y0:y0 + 32, x0:x0 + 32][m], ha[y0:y0 + 32, x0:x0 + 32][m]
+            if a.std() < 7:                 # plain paper (its grain and DXT noise reach ~5)
+                continue
+            v = ncc(a, b)
+            cells.append(v)
+            if v < 0.4:
+                bad.append((v, f'{chr(65 + c)}-{r + 1}'))
+    ring = np.ones_like(gs, bool)
+    ring[16:496, 16:496] = False
+    frame = ncc(hs[ring], ha[ring])
+    return (float(np.median(cells)) if cells else 1.0), [n for _, n in sorted(bad)], frame
+
+
+def geometry(gs, ga):
+    """Has the upscale been scaled or shifted?  gs, ga: grey at 1024.  The
+    column and row profiles of fine detail (the ruler's lines and border
+    dominate them) are matched for a scale and an offset on each axis.
+    Returns (sx, tx, sy, ty) with t in 512-map px, and the worst distance the
+    frame's corners land from where they belong, in 512-map px."""
+    out, err = [], 0.0
+    hs, ha = gs - blur(gs, 4), ga - blur(ga, 4)
+    x = np.arange(16, 1008, dtype=np.float64)
+    for ps, pa in ((hs[64:960].mean(0), ha[64:960].mean(0)), (hs[:, 64:960].mean(1), ha[:, 64:960].mean(1))):
+        a = ps[16:1008] - ps[16:1008].mean()
+        best = (-2.0, 1.0, 0.0)
+        for step, ss, ts in ((0, np.arange(0.92, 1.0801, 0.002), np.arange(-40, 40.5, 1.0)), (1, None, None)):
+            if step:
+                ss = best[1] + np.arange(-0.002, 0.0021, 0.0005)
+                ts = best[2] + np.arange(-1, 1.01, 0.125)
+            for s in ss:
+                xp = s * (x - 512) + 512 + ts[:, None]
+                b = np.interp(xp.ravel(), np.arange(1024), pa).reshape(xp.shape)
+                b -= b.mean(1, keepdims=True)
+                c = (b @ a) / (np.sqrt((b * b).sum(1) * (a * a).sum()) + 1e-9)
+                i = int(np.argmax(c))
+                if c[i] > best[0]:
+                    best = (float(c[i]), float(s), float(ts[i]))
+        _, s, t = best
+        out += [s, t / 2]
+        err = max(err, abs((s - 1) * -480 + t) / 2, abs((s - 1) * 480 + t) / 2)
+    return out, err
+
+
+# What counts as a problem, and how much it weighs in the "biggest problems"
+# order.  Set by looking at the maps either side of each line: the major ones
+# are what an upscale must not do; the minor ones (paler paper, a compass
+# redrawn a little off) are worth a look but not a redo.
+def problems(m):
+    p = []
+    if m['geo_err'] > 3:
+        p.append(('scaled', 3 + m['geo_err'] / 2))
+    if m['grid'] < 0.8 or len(m['grid_lost']) >= 2:
+        p.append(('grid', 3 + 4 * (1 - m['grid']) + 0.25 * len(m['grid_lost'])))
+    if m['draw'] < 0.7 or len(m['draw_bad']) >= 6:
+        p.append(('drawing', 2 + 4 * max(0, 0.75 - m['draw']) + 0.15 * len(m['draw_bad'])))
+    if m['local'] > 3:
+        p.append(('moved', 1.5 + m['local'] / 5))
+    if m['tone'] >= 12:
+        p.append(('tone', 1 + (m['tone'] - 8) / 4))
+    if m['frame'] < 0.45:
+        p.append(('border', 1 + (0.45 - m['frame']) * 4))
+    return p
+
+
+def minor_problems(m):
+    p = []
+    if 8 <= m['tone'] < 12:
+        p.append('paler')
+    if 4 <= len(m['draw_bad']) < 6 and m['draw'] >= 0.7:
+        p.append('redrawn')
+    return p
+
+
 def measure(src_path, ai_path):
     src = Image.open(src_path).convert('RGBA')
     W, H = src.size
@@ -170,15 +317,36 @@ def measure(src_path, ai_path):
             if d > loc:
                 loc, loc_at = d, cell_name(x0 + t / 2, y0 + t / 2, k)
 
+    # the ruler, the drawing and the overall tone, on the 512 layout
+    s512 = src.convert('RGB').resize((512, 512), Image.NEAREST if W < 512 else Image.BOX)
+    a512 = ai.resize((512, 512), Image.BOX)
+    g1 = np.asarray(s512.resize((1024, 1024), Image.NEAREST).convert('L'), dtype=np.float64)
+    a1 = np.asarray(ai.resize((1024, 1024), Image.BOX).convert('L'), dtype=np.float64)
+    gk, glost, goff = grid_check(g1, a1)
+    geo, geo_err = geometry(g1, a1)
+    draw, bad, frame = drawing_check(np.asarray(s512.convert('L'), dtype=np.float64),
+                                     np.asarray(a512.convert('L'), dtype=np.float64))
+    wide = ImageFilter.GaussianBlur(10)
+    tone = np.sqrt(((lab(np.asarray(s512.filter(wide), dtype=np.float64))
+                     - lab(np.asarray(a512.filter(wide), dtype=np.float64))) ** 2).sum(-1))[16:496, 16:496]
+
     f = 512 / W                                     # report offsets in 512-map px
     r2 = lambda v: round(float(v), 2)
-    return {
+    m = {
         'de_mean': r2(inside.mean()), 'de_p95': r2(np.percentile(inside, 95)),
         'worst': r2(worst), 'worst_at': worst_at,
         'dx': r2(dx * f), 'dy': r2(dy * f), 'shift': r2(math.hypot(dx, dy) * f),
         'peak': round(float(peak), 3),
         'local': r2(loc * f), 'local_at': loc_at if loc * f >= 0.05 else None,
+        'grid': r2(gk), 'grid_lost': glost, 'grid_off': r2(goff),
+        'draw': r2(draw), 'draw_bad': bad, 'frame': r2(frame), 'tone': r2(tone.mean()),
+        'geo': [round(v, 4) for v in geo], 'geo_err': r2(geo_err),
     }
+    p = problems(m)
+    m['problems'] = [n for n, _ in p]
+    m['minor'] = minor_problems(m)
+    m['score'] = r2(sum(w for _, w in p) + 0.5 * len(m['minor']))
+    return m
 
 
 def _measure_job(job):
@@ -224,34 +392,16 @@ def git_commit():
         return '?'
 
 
-def baseline_art(ref, out):
-    """The sheets UberMap draws, as the baseline ref ships them (before any AI
-    upscale was installed): key -> (path of a copy under out, 'remapster' or
-    'game').  Copies are named by blob, so a rebuild reuses them."""
+def baseline_sheets(ref):
+    """The keys of the sheets UberMap draws: those the baseline ref ships art
+    for in assets/zones, before any upscale went in."""
     try:
-        tree = git('ls-tree', ref, 'assets/zones/')
+        tree = git('ls-tree', '--name-only', ref, 'assets/zones/')
+        names = [Path(p).name for p in tree.splitlines()]
     except (OSError, subprocess.CalledProcessError):
         print(f'  (no git ref {ref}: listing what assets/zones holds now instead)')
-        tree = ''
-    out.mkdir(parents=True, exist_ok=True)
-    art = {}
-    for line in tree.splitlines():
-        meta, path = line.split('\t', 1)
-        stem = Path(path).stem
-        if not (path.endswith('.png') and KEY.match(stem)):
-            continue
-        blob = meta.split()[2]
-        p = out / f'{blob}.png'
-        if not p.exists():
-            p.write_bytes(git('cat-file', 'blob', blob, text=False))
-        with Image.open(p) as im:
-            art[stem] = (p, 'remapster' if im.size[0] >= 2048 else 'game')
-    if not art:
-        for p in (ROOT / 'assets' / 'zones').glob('*.png'):
-            if KEY.match(p.stem):
-                with Image.open(p) as im:
-                    art[p.stem] = (p, 'remapster' if im.size[0] >= 2048 else 'game')
-    return art
+        names = [p.name for p in (ROOT / 'assets' / 'zones').glob('*.png')]
+    return {Path(n).stem for n in names if n.endswith('.png') and KEY.match(Path(n).stem)}
 
 
 def main():
@@ -260,7 +410,7 @@ def main():
     ap.add_argument('--ai', default='G:/test/ai_2048', help='their AI upscales, same names')
     ap.add_argument('--out', default=str(HERE / 'build' / 'review'))
     ap.add_argument('--baseline', default='main',
-                    help="the git ref whose assets/zones is the art before any upscale (default main)")
+                    help="the git ref whose assets/zones lists the sheets UberMap draws (default main)")
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     a = ap.parse_args()
 
@@ -268,7 +418,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     names = zone_names()
     grok = grok_log(ai_dir)
-    base = baseline_art(a.baseline, out / 'baseline')
+    used = baseline_sheets(a.baseline)
     man_p = HERE / 'installed.json'
     installed = json.loads(man_p.read_text(encoding='utf-8')) if man_p.exists() else {}
 
@@ -291,7 +441,7 @@ def main():
         st_s, st_a = sp.stat(), apath.stat()
         if time.time() - st_a.st_mtime < 5:          # still being written
             continue
-        sig[k] = f'{st_s.st_size}:{int(st_s.st_mtime)}:{st_a.st_size}:{int(st_a.st_mtime)}'
+        sig[k] = f'v{MEASURES}:{st_s.st_size}:{int(st_s.st_mtime)}:{st_a.st_size}:{int(st_a.st_mtime)}'
         if cache.get(k, {}).get('sig') != sig[k]:
             jobs.append((k, str(sp), str(apath)))
     if jobs:
@@ -312,16 +462,14 @@ def main():
         zid, mid = (int(v) for v in k.split('_'))
         sp, apath = src_dir / f'{k}.png', ai_dir / f'{k}.png'
         has_ai = apath.exists() and k in sig
-        zp, used = base.get(k, (None, ''))
         with Image.open(sp) as im:
             sw = im.size[0]
         nm = names.get(zid, f'Zone {zid}')
         if per_zone[str(zid)] > 1:
             nm += f' · map {mid}'
-        row = {'key': k, 'zone': zid, 'map': mid, 'name': nm, 'used': used, 'sw': sw,
+        row = {'key': k, 'zone': zid, 'map': mid, 'name': nm, 'used': k in used, 'sw': sw,
                'src': uri(sp), 'ai': uri(apath) if has_ai else '',
-               'aipath': str(apath).replace('\\', '/'),
-               'ref': uri(zp) if used == 'remapster' else ''}
+               'aipath': str(apath).replace('\\', '/')}
         if has_ai:
             with Image.open(apath) as im:
                 row['w'], row['h'] = im.size
