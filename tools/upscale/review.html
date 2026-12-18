@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UberMap AI upscales: review</title>
+<style>
+  :root {
+    --bg: #17181b; --panel: #202226; --line: #33363c; --text: #e6e3dc; --dim: #9a978f;
+    --accent: #d9a35b; --ok: #6fbf73; --warn: #e0a040; --mark: #ff2f7d; --sel: #ffe14d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; grid-template-columns: 280px 1fr 330px; height: 100vh; }
+  aside, section { min-height: 0; }
+  .list { border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px 0; }
+  .list h1 { font-size: 15px; margin: 2px 6px 4px; }
+  .list p.sub { color: var(--dim); font-size: 12px; margin: 0 6px 6px; }
+  .list p.sum { font-size: 12px; margin: 0 6px 10px; }
+  .find { display: flex; flex-direction: column; gap: 6px; margin: 0 6px 10px; }
+  .find input, .find select, .mk select { background: #121316; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; font: inherit; font-size: 13px; padding: 4px 7px; }
+  .find .row { display: flex; gap: 6px; }
+  .find .row select { flex: 1; min-width: 0; }
+  #cards { overflow: auto; flex: 1; padding-bottom: 14px; }
+  .card { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent;
+    color: inherit; padding: 7px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 3px; font: inherit; }
+  .card:hover { background: var(--panel); }
+  .card.on { background: var(--panel); border-color: var(--line); }
+  .card .nm { font-weight: 600; }
+  .card .meta { color: var(--dim); font-size: 12px; }
+  .card .mkc { color: var(--mark); }
+  .card .use { color: var(--accent); }
+  .card .ins, .side .ins { color: var(--ok); }
+  .card .ins.stale, .side .ins.stale { color: var(--warn); }
+  .card.wait .nm { color: var(--dim); font-weight: 400; }
+  .badge { float: right; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--dim); }
+  .badge.approved { color: var(--ok); border-color: var(--ok); }
+  .badge.changes { color: var(--warn); border-color: var(--warn); }
+
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button, .btn { background: none; border: 0; color: var(--text); padding: 5px 11px; font: inherit; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: #1b1408; }
+  .seg button:disabled { color: var(--dim); opacity: .45; cursor: default; }
+  .btn { border: 1px solid var(--line); border-radius: 8px; }
+  .btn:hover, .seg button:hover:not(.on):not(:disabled) { background: var(--panel); }
+  .btn.pin.on { background: var(--mark); border-color: var(--mark); color: #fff; }
+  kbd { font: 11px/1 "Segoe UI", sans-serif; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .75; }
+  .bar .sp { flex: 1; }
+  .bar label { color: var(--dim); font-size: 12px; display: inline-flex; gap: 5px; align-items: center; }
+  .bar .lbl { color: var(--dim); font-size: 12px; }
+  #mixw[hidden] { display: none; }
+  #mix { width: 110px; }
+  .zoomv { color: var(--dim); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--text); font-size: 12px; min-width: 110px; font-variant-numeric: tabular-nums; }
+
+  .stage { flex: 1; display: flex; gap: 10px; padding: 12px; min-height: 0; }
+  .vp { position: relative; flex: 1; overflow: hidden; background: #0f1012; border-radius: 8px;
+    cursor: grab; user-select: none; touch-action: none; }
+  .vp.drag { cursor: grabbing; }
+  .pinning .vp { cursor: crosshair; }
+  .pinning.space .vp { cursor: grab; }
+  .vp .tag { position: absolute; top: 8px; z-index: 5; font-size: 12px; padding: 2px 8px; border-radius: 6px;
+    background: rgba(0,0,0,.6); color: var(--text); pointer-events: none; }
+  .vp .tag.l { left: 8px; } .vp .tag.r { right: 8px; }
+  .vp .miss { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5; font-size: 13px;
+    padding: 5px 12px; border-radius: 8px; background: rgba(0,0,0,.75); color: var(--warn); pointer-events: none; }
+  .wrap { position: absolute; inset: 0; }
+  .layer { position: absolute; left: 0; top: 0; }
+  .layer img, .layer svg { display: block; width: 100%; height: 100%; }
+  .layer.gone img { visibility: hidden; }
+  .pix .ref img { image-rendering: pixelated; }
+  .layer.dif { mix-blend-mode: difference; }
+  .gridw { pointer-events: none; z-index: 2; }
+  .nogrid .gridw { display: none; }
+  .gridw line { stroke: #34e6ff; stroke-opacity: .75; stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .split { position: absolute; top: 0; bottom: 0; width: 0; z-index: 4; }
+  .split::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--accent); }
+  .split .h { position: absolute; top: 50%; left: -13px; width: 26px; height: 26px; margin-top: -13px; border-radius: 50%;
+    background: var(--accent); cursor: ew-resize; box-shadow: 0 1px 6px rgba(0,0,0,.5); }
+  .split .h::after { content: "\2194"; position: absolute; inset: 0; text-align: center; line-height: 26px; color: #1b1408; font-weight: 700; }
+
+  /* marks on the map: a ring on the spot (or a box round an area), its number beside it */
+  .marks { pointer-events: none; z-index: 3; }
+  .nomarks .marks { display: none; }
+  .mp, .mb { position: absolute; pointer-events: auto; cursor: move; }
+  .mp { width: 0; height: 0; }
+  .mp i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid var(--mark); box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1.5px #fff; }
+  .mp i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px; background: var(--mark); }
+  .mb { border: 2px solid var(--mark); box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1.5px #fff; }
+  .mp b, .mb b { position: absolute; background: var(--mark); color: #fff; font: 700 11px/15px "Segoe UI", sans-serif;
+    min-width: 19px; padding: 0 4px; text-align: center; border-radius: 8px; border: 1.5px solid #fff; white-space: nowrap; }
+  .mp b { left: 7px; top: -25px; }
+  .mb b { left: -3px; top: -21px; }
+  .mp.done i, .mb.done { border-color: var(--ok); }
+  .mp.done i::after, .mp.done b, .mb.done b { background: var(--ok); }
+  .mp.sel i, .mb.sel { border-color: var(--sel); }
+  .mp.sel i::after { background: var(--sel); }
+  .mp.sel b, .mb.sel b { background: var(--sel); color: #222; }
+  .mb.preview { border-style: dashed; pointer-events: none; }
+
+  .side { border-left: 1px solid var(--line); overflow: auto; padding: 14px; }
+  .side h2 { font-size: 16px; margin: 0 0 2px; }
+  .side .k { color: var(--dim); font-size: 12px; }
+  .side .use { font-size: 13px; margin: 6px 0 2px; }
+  .side .file { color: var(--dim); font-size: 11px; word-break: break-all; margin-bottom: 8px; }
+  .side h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 0 6px; }
+  .side h3 .cnt { text-transform: none; letter-spacing: 0; color: var(--mark); }
+  table.m { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.m td { padding: 3px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  table.m td:last-child { text-align: right; font-variant-numeric: tabular-nums; padding-left: 8px; }
+  table.m a { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+  textarea { width: 100%; min-height: 90px; background: #121316; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px; font: inherit; resize: vertical; }
+  .verdict { display: flex; gap: 8px; margin-top: 8px; }
+  .verdict .btn { flex: 1; }
+  .verdict .btn.ok.on { background: var(--ok); color: #0d1a0e; border-color: var(--ok); }
+  .verdict .btn.no.on { background: var(--warn); color: #1d1405; border-color: var(--warn); }
+  .acts { display: flex; gap: 8px; margin-top: 12px; }
+  .acts .btn { flex: 1; }
+  .hint { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  #out { margin-top: 8px; min-height: 160px; font: 12px/1.4 Consolas, monospace; }
+
+  .mk { border: 1px solid var(--line); border-radius: 8px; padding: 6px 7px 7px; margin-bottom: 6px; }
+  .mk.sel { border-color: var(--sel); }
+  .mk.done { opacity: .6; }
+  .mk .top { display: flex; gap: 7px; align-items: center; margin-bottom: 5px; }
+  .mk .n { background: var(--mark); color: #fff; font: 700 11px/17px "Segoe UI", sans-serif; border-radius: 8px;
+    padding: 0 6px; min-width: 22px; cursor: pointer; border: 0; }
+  .mk.sel .n { background: var(--sel); color: #222; }
+  .mk.done .n { background: var(--ok); }
+  .mk .cell { color: var(--dim); font-size: 12px; flex: 1; cursor: pointer; }
+  .mk .cell:hover { color: var(--text); }
+  .mk label { font-size: 12px; color: var(--dim); display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
+  .mk .x { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+  .mk .x:hover { color: var(--text); }
+  .mk select { width: 100%; margin-bottom: 5px; font-size: 12px; padding: 2px 4px; }
+  .mk textarea { min-height: 46px; font-size: 13px; padding: 5px 7px; border-radius: 6px; }
+  .empty { color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<aside class="list">
+  <h1>AI upscales</h1>
+  <p class="sub" id="stamp"></p>
+  <p class="sum" id="sum"></p>
+  <div class="find">
+    <input type="search" id="q" placeholder="Find a zone, id or key  ( / )">
+    <div class="row">
+      <select id="show" title="Which maps to list">
+        <option value="all">All maps</option>
+        <option value="used">In UberMap now</option>
+        <option value="todo">To review</option>
+        <option value="changes">Needs work</option>
+        <option value="approved">Approved</option>
+        <option value="toinstall">Approved, not installed</option>
+        <option value="inst">Installed in the addon</option>
+        <option value="wait">Not upscaled yet</option>
+      </select>
+      <select id="sort" title="Order">
+        <option value="zone">Zone order</option>
+        <option value="name">By name</option>
+        <option value="worst">Most changed cell first</option>
+        <option value="de">Most colour change first</option>
+        <option value="shift">Most shifted first</option>
+      </select>
+    </div>
+  </div>
+  <div id="cards"></div>
+</aside>
+
+<section class="main">
+  <div class="bar">
+    <div class="seg" id="modes">
+      <button data-m="swipe" class="on" title="1">Swipe</button><button data-m="side" title="2">Side by side</button><button data-m="blend" title="3">Blend</button><button data-m="diff" title="4">Difference</button><button data-m="ref" title="5">Before</button><button data-m="ai" title="6">AI</button>
+    </div>
+    <span class="lbl">Before is</span>
+    <div class="seg" id="refs">
+      <button data-r="game" class="on">Game map</button><button data-r="remapster" title="The Remapster art UberMap draws this sheet with now">Remapster</button>
+    </div>
+    <div class="seg" id="zooms">
+      <button data-z="1">Fit</button><button data-z="2">2×</button><button data-z="4">4×</button><button data-z="8">8×</button>
+    </div>
+    <span class="zoomv" id="zoomv">1×</span>
+    <label id="mixw" hidden><span id="mixl">AI</span> <input type="range" id="mix" min="0" max="100"></label>
+    <button class="btn pin" id="pin" title="Mark a mistake: click a spot, or drag a box round an area">Mark <kbd>P</kbd></button>
+    <label><input type="checkbox" id="showmarks" checked> Marks</label>
+    <label title="The game's 15 × 15 ruler, where UberMap expects it: G"><input type="checkbox" id="grid"> Grid</label>
+    <label><input type="checkbox" id="pix"> Game map as pixels</label>
+    <span class="sp"></span>
+    <span class="pos" id="pos"></span>
+    <span class="hint" id="hint">Scroll zooms, drag moves</span>
+  </div>
+  <div class="stage nogrid" id="stage"></div>
+</section>
+
+<aside class="side">
+  <h2 id="t-name"></h2>
+  <div class="k" id="t-key"></div>
+  <div class="use" id="t-use"></div>
+  <div class="use ins" id="t-ins"></div>
+  <div class="file" id="t-file"></div>
+  <h3>Your verdict</h3>
+  <div class="verdict">
+    <button class="btn ok" id="v-ok">Approve</button>
+    <button class="btn no" id="v-no">Needs work</button>
+  </div>
+  <h3>Marks <span class="cnt" id="mk-n"></span></h3>
+  <div id="marks"></div>
+  <h3>General notes</h3>
+  <textarea id="notes" placeholder="Anything that isn't one spot: the whole map's colour, its sharpness, a habit across many maps…"></textarea>
+  <div class="acts">
+    <button class="btn" id="copy">Copy all feedback</button>
+    <button class="btn" id="save">Save as file</button>
+  </div>
+  <div class="hint" id="copied">Paste it into the chat. Verdicts, marks and notes stay in this browser, rebuild after rebuild.</div>
+  <textarea id="out" readonly hidden></textarea>
+  <h3>Measures</h3>
+  <table class="m" id="t-metrics"></table>
+  <div class="hint">Against the game's map, with the upscale shrunk to its size. Offsets are in game-map pixels: one is four of the upscale's.</div>
+</aside>
+
+<script>
+const MAPS = /*MAPS*/[];
+const BUILD = /*BUILD*/{};
+// what kind of mistake a mark is
+const CATS = [
+  ['', 'Kind of mistake…'], ['text', 'Label or text garbled'], ['missing', 'Lost from the game map'],
+  ['extra', 'Invented: not on the game map'], ['shape', 'Shape or edge changed'], ['shift', 'Moved or misaligned'],
+  ['colour', 'Colour or shading'], ['icon', 'Icon or symbol'], ['blur', 'Blurry or smeared'], ['other', 'Other']
+];
+const catName = v => (CATS.find(c => c[0] === v) || ['', v])[1];
+const KEY = 'ubermap-upscale-review';
+const store = JSON.parse(localStorage.getItem(KEY) || '{}');
+const save = () => localStorage.setItem(KEY, JSON.stringify(store));
+const entry = k => (store[k] = store[k] || {});
+const marksOf = k => (store[k] && store[k].marks) || [];
+
+let cur = 0, mode = 'swipe', ref = 'game', z = 1, tx = 0, ty = 0, split = 0.5;
+let blendV = 50, gainV = 3;
+let pinMode = false, space = false, sel = null;
+let order = [], view = [];
+const $ = (s) => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const M = () => MAPS[cur];
+const fileUrl = p => 'file:///' + encodeURI(p).replace(/#/g, '%23');
+
+// The game's grid: a 16 px border, then 15 cells of 32 px, lettered A-O
+// across and numbered 1-15 down (lib/zonegrid.lua).
+function cellAt(x, y) {
+  const c = Math.floor((x - 16) / 32), r = Math.floor((y - 16) / 32);
+  return c < 0 || r < 0 || c > 14 || r > 14 ? null : String.fromCharCode(65 + c) + '-' + (r + 1);
+}
+function where(m) {
+  const a = cellAt(m.x, m.y) || 'margin';
+  if (!m.w) return a;
+  const b = cellAt(m.x + m.w - 0.5, m.y + m.h - 0.5) || 'margin';
+  return a === b ? a : a + ' to ' + b;
+}
+function cellBox(name) {
+  const c = name.charCodeAt(0) - 65, r = +name.slice(2) - 1;
+  return { x: 16 + c * 32, y: 16 + r * 32, w: 32, h: 32 };
+}
+
+// ---- the list -------------------------------------------------------------------
+
+const stateOf = m => (store[m.key] || {}).verdict;
+function passes(m) {
+  const q = $('#q').value.trim().toLowerCase();
+  if (q && !(m.name.toLowerCase().includes(q) || m.key === q || String(m.zone) === q || m.key.startsWith(q + '_'))) return false;
+  switch ($('#show').value) {
+    case 'used': return !!m.used;
+    case 'todo': return !!m.ai && !stateOf(m);
+    case 'changes': return stateOf(m) === 'changes';
+    case 'approved': return stateOf(m) === 'approved';
+    case 'toinstall': return stateOf(m) === 'approved' && (!m.inst || m.inst.stale);
+    case 'inst': return !!m.inst;
+    case 'wait': return !m.ai;
+  }
+  return true;
+}
+function sortKey(m) {
+  const t = m.m;
+  switch ($('#sort').value) {
+    case 'worst': return t ? -t.worst : 1;
+    case 'de': return t ? -t.de_mean : 1;
+    case 'shift': return t ? -Math.max(t.shift, t.local) : 1;
+  }
+  return 0;
+}
+function reorder() {
+  const s = $('#sort').value;
+  order = MAPS.map((_, i) => i);
+  if (s === 'name') order.sort((a, b) => MAPS[a].name.localeCompare(MAPS[b].name) || MAPS[a].map - MAPS[b].map);
+  else if (s !== 'zone') order.sort((a, b) => sortKey(MAPS[a]) - sortKey(MAPS[b]) || a - b);
+  view = order.filter(i => passes(MAPS[i]));
+}
+
+function metaLine(m) {
+  const t = m.m;
+  if (!m.ai) return 'waiting for Grok';
+  if (!t) return 'not measured';
+  return `ΔE ${t.de_mean} · cell ${t.worst} · ${Math.max(t.shift, t.local).toFixed(1)} px`;
+}
+
+function cards() {
+  reorder();
+  let ap = 0, ch = 0, open = 0, done = 0;
+  for (const m of MAPS) {
+    const st = stateOf(m);
+    if (st === 'approved') ap++; else if (st === 'changes') ch++;
+    if (m.ai) done++;
+    open += marksOf(m.key).filter(k => !k.done).length;
+  }
+  $('#cards').innerHTML = view.map(i => {
+    const m = MAPS[i], st = stateOf(m);
+    const n = marksOf(m.key).filter(k => !k.done).length;
+    const b = st === 'approved' ? '<span class="badge approved">approved</span>'
+      : st === 'changes' ? '<span class="badge changes">needs work</span>' : m.ai ? '<span class="badge">to review</span>' : '';
+    const use = m.used ? ` · <span class="use">${m.used === 'remapster' ? 'UberMap: Remapster' : 'in UberMap'}</span>` : '';
+    const ins = m.inst ? ` · <span class="ins${m.inst.stale ? ' stale' : ''}">${m.inst.stale ? 'installed, older' : 'installed'}</span>` : '';
+    return `<button class="card${i === cur ? ' on' : ''}${m.ai ? '' : ' wait'}" data-i="${i}">${b}<div class="nm">${esc(m.name)}</div>` +
+      `<div class="meta">${m.key}${use}${ins} · ${metaLine(m)}` +
+      `${n ? ` · <span class="mkc">${n} mark${n > 1 ? 's' : ''}</span>` : ''}</div></button>`;
+  }).join('') || '<div class="empty" style="margin:6px">No map matches.</div>';
+  $('#sum').textContent = `${MAPS.length} maps, ${done} upscaled: ${ap} approved, ${ch} need work, ${done - ap - ch} to review` +
+    (open ? `; ${open} open mark${open > 1 ? 's' : ''}` : '') + (view.length < MAPS.length ? `. Listing ${view.length}.` : '.');
+  document.querySelectorAll('.card').forEach(c => c.onclick = () => pick(+c.dataset.i));
+}
+
+// the next map in the list's order that the filter keeps (dir 1 or -1)
+function step(dir) {
+  if (!view.length) return cur;
+  const at = order.indexOf(cur);
+  for (let k = 1; k <= order.length; k++) {
+    const i = order[(at + dir * k + order.length * 2) % order.length];
+    if (passes(MAPS[i])) return i;
+  }
+  return cur;
+}
+
+// ---- the side panel ---------------------------------------------------------------
+
+function verdictButtons() {
+  const s = store[M().key] || {};
+  $('#v-ok').classList.toggle('on', s.verdict === 'approved');
+  $('#v-no').classList.toggle('on', s.verdict === 'changes');
+}
+
+function side() {
+  const m = M(), t = m.m, g = m.g;
+  $('#t-name').textContent = m.name;
+  $('#t-key').textContent = `map ${m.key} · zone ${m.zone}, map ${m.map}`;
+  $('#t-use').textContent = m.used === 'remapster' ? 'UberMap draws this sheet now with Remapster\'s art.'
+    : m.used === 'game' ? 'UberMap draws this sheet now with the game\'s own map.' : 'Not a sheet UberMap draws yet.';
+  // (as the baseline branch ships it, before any upscale went in)
+  $('#t-file').textContent = m.aipath;
+  const ti = $('#t-ins');
+  ti.textContent = !m.inst ? '' : m.inst.stale
+    ? `Installed in assets/zones ${m.inst.on}, but Grok's file has changed since: install it again.`
+    : `Installed in assets/zones ${m.inst.on}.`;
+  ti.classList.toggle('stale', !!(m.inst && m.inst.stale));
+  const zl = (cell, txt) => cell ? `<a data-cell="${cell}">${txt}</a>` : txt;
+  const rows = [];
+  if (m.ai) rows.push(['Upscale', `${m.w} × ${m.h} · ${(m.kb / 1024).toFixed(1)} MB`]);
+  else rows.push(['Upscale', 'not yet']);
+  rows.push(['Game map', `${m.sw} × ${m.sw}`]);
+  if (t) {
+    rows.push(['Colour change, mean ΔE', t.de_mean], ['… 95th percentile', t.de_p95],
+      ['Most-changed cell', zl(t.worst_at, `${t.worst_at || '-'} · ΔE ${t.worst}`)],
+      ['Whole-map offset', `${t.shift} px` + (t.shift >= 0.25 ? ` (${t.dx >= 0 ? '→' : '←'}${Math.abs(t.dx)}, ${t.dy >= 0 ? '↓' : '↑'}${Math.abs(t.dy)})` : '')],
+      ['Largest tile offset', zl(t.local_at, `${t.local} px${t.local_at ? ' at ' + t.local_at : ''}`)],
+      ['Match strength', t.peak]);
+  }
+  if (g) rows.push(['Grok: edge · colour · gap', `${g.edge ?? '-'} · ${g.color ?? '-'} · ${g.gap ?? '-'}`],
+    ['Grok: agree', g.agree === undefined ? '-' : g.agree ? 'yes' : 'no']);
+  $('#t-metrics').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+  $('#t-metrics').querySelectorAll('a[data-cell]').forEach(a => a.onclick = () => zoomTo(cellBox(a.dataset.cell)));
+  $('#notes').value = (store[m.key] || {}).notes || '';
+  $('#refs [data-r="remapster"]').disabled = !m.ref;
+  verdictButtons();
+  renderMarks();
+}
+
+// ---- marks: the side panel's list -------------------------------------------
+
+function renderMarks() {
+  const ms = marksOf(M().key);
+  const open = ms.filter(m => !m.done).length;
+  $('#mk-n').textContent = ms.length ? `${open} open${ms.length > open ? `, ${ms.length - open} fixed` : ''}` : '';
+  $('#marks').innerHTML = ms.length ? ms.map((m, i) =>
+    `<div class="mk${m.done ? ' done' : ''}${m.id === sel ? ' sel' : ''}" data-id="${m.id}">` +
+    `<div class="top"><button class="n" title="Zoom to it">${i + 1}</button>` +
+    `<span class="cell" title="Zoom to it">${where(m)}${m.w ? ' · box' : ''} · ${m.x}, ${m.y}</span>` +
+    `<label title="Fixed: kept here, left out of the copied feedback"><input type="checkbox"${m.done ? ' checked' : ''}> fixed</label>` +
+    `<button class="x" title="Delete this mark">×</button></div>` +
+    `<select>${CATS.map(([v, t]) => `<option value="${v}"${(m.cat || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>` +
+    `<textarea placeholder="What's wrong here?">${esc(m.text || '')}</textarea></div>`).join('')
+    : '<div class="empty">None yet. Press <b>P</b> (or hold <b>Shift</b>), then click a spot or drag a box, on either map.</div>';
+  $('#marks').querySelectorAll('.mk').forEach(el => {
+    const m = ms.find(x => x.id === el.dataset.id);
+    el.querySelector('.n').onclick = el.querySelector('.cell').onclick = () => { selectMark(m.id); zoomTo(m); };
+    el.querySelector('select').onchange = e => { m.cat = e.target.value; save(); };
+    el.querySelector('input').onchange = e => { m.done = e.target.checked; save(); renderMarks(); cards(); };
+    el.querySelector('.x').onclick = () => delMark(m.id);
+    const ta = el.querySelector('textarea');
+    ta.oninput = () => { m.text = ta.value; save(); drawMarks(); };
+    ta.onfocus = () => { if (sel !== m.id) selectMark(m.id); };
+  });
+  drawMarks();
+}
+
+function selectMark(id, focus) {
+  sel = id;
+  document.querySelectorAll('.mk, .marks [data-id]').forEach(el => el.classList.toggle('sel', el.dataset.id === id));
+  const el = document.querySelector(`.mk[data-id="${id}"]`);
+  if (el) {
+    el.scrollIntoView({ block: 'nearest' });
+    if (focus) el.querySelector('textarea').focus();
+  }
+}
+
+function addMark(m) {
+  const e = entry(M().key);
+  e.marks = e.marks || [];
+  Object.assign(m, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: '', text: '', ver: M().aiv || 0 });
+  e.marks.push(m);
+  // a mark is a mistake: a map with one needs work, unless already judged
+  if (!e.verdict) e.verdict = 'changes';
+  save();
+  sel = m.id;
+  renderMarks(); cards(); verdictButtons();
+  selectMark(m.id, true);
+}
+
+function delMark(id) {
+  const e = entry(M().key);
+  const m = (e.marks || []).find(x => x.id === id);
+  if (!m || (m.text && !confirm('Delete this mark and its comment?'))) return;
+  e.marks = e.marks.filter(x => x.id !== id);
+  if (sel === id) sel = null;
+  save(); renderMarks(); cards();
+}
+
+// ---- marks: on the map ------------------------------------------------------
+
+const pct = v => (v / 5.12) + '%';
+function markHTML(m, i) {
+  const cls = (m.done ? ' done' : '') + (m.id === sel ? ' sel' : '');
+  const tip = esc(`#${i + 1}${m.cat ? ' ' + catName(m.cat) : ''}${m.text ? ': ' + m.text : ''}`);
+  return m.w
+    ? `<div class="mb${cls}" data-id="${m.id}" title="${tip}" style="left:${pct(m.x)};top:${pct(m.y)};width:${pct(m.w)};height:${pct(m.h)}"><b>${i + 1}</b></div>`
+    : `<div class="mp${cls}" data-id="${m.id}" title="${tip}" style="left:${pct(m.x)};top:${pct(m.y)}"><i></i><b>${i + 1}</b></div>`;
+}
+
+function drawMarks() {
+  const ms = marksOf(M().key);
+  const h = ms.map(markHTML).join('');
+  document.querySelectorAll('.marks .layer').forEach(l => {
+    l.innerHTML = h;
+    l.querySelectorAll('[data-id]').forEach(hookMark);
+  });
+}
+
+function preview(b) {
+  document.querySelectorAll('.marks .layer').forEach(l => {
+    let p = l.querySelector('.preview');
+    if (!b) { if (p) p.remove(); return; }
+    if (!p) { p = document.createElement('div'); p.className = 'mb preview'; l.appendChild(p); }
+    Object.assign(p.style, { left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) });
+  });
+}
+
+// a mark on the map: click it to pick it, drag it to move it
+function hookMark(el) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.stopPropagation(); e.preventDefault();
+    const id = el.dataset.id, m = marksOf(M().key).find(x => x.id === id);
+    const k = 512 / el.closest('.layer').getBoundingClientRect().width;
+    const sx = e.clientX, sy = e.clientY, x0 = m.x, y0 = m.y;
+    let moved = false;
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+      moved = true;
+      m.x = Math.round(clamp(x0 + (ev.clientX - sx) * k, 0, 512 - (m.w || 0)));
+      m.y = Math.round(clamp(y0 + (ev.clientY - sy) * k, 0, 512 - (m.h || 0)));
+      document.querySelectorAll(`.marks [data-id="${id}"]`).forEach(n => { n.style.left = pct(m.x); n.style.top = pct(m.y); });
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      if (moved) { save(); renderMarks(); }
+      selectMark(id, !moved);
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+}
+
+function toMap(vp, ev) {
+  const r = vp.querySelector('.layer').getBoundingClientRect();
+  return [(ev.clientX - r.left) / r.width * 512, (ev.clientY - r.top) / r.height * 512];
+}
+
+// click: a mark on that spot; drag: a box round the area
+function startMark(e, vp) {
+  const [x0, y0] = toMap(vp, e).map(v => clamp(v, 0, 512));
+  const sx = e.clientX, sy = e.clientY;
+  let box = null;
+  const move = ev => {
+    if (!box && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+    const [x1, y1] = toMap(vp, ev).map(v => clamp(v, 0, 512));
+    box = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+    preview(box);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    preview(null);
+    const m = box && box.w >= 3 && box.h >= 3 ? box : { x: x0, y: y0 };
+    for (const f in m) m[f] = Math.round(m[f]);
+    addMark(m);
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+
+function setPin(on) {
+  pinMode = on;
+  $('#pin').classList.toggle('on', on);
+  $('#stage').classList.toggle('pinning', on);
+  $('#hint').textContent = on ? 'Marking: click a spot or drag a box · Space+drag moves · Esc stops'
+    : 'Scroll zooms, drag moves · P or Shift+click marks · T flips Before/AI';
+}
+
+function zoomTo(m) {
+  const vp = document.querySelector('.vp');
+  const r = vp.getBoundingClientRect(), b = base(vp);
+  const cx = m.x + (m.w || 0) / 2, cy = m.y + (m.h || 0) / 2;
+  z = clamp(512 / Math.max(m.w || 0, m.h || 0, 64) * 0.5, 1, 8);
+  tx = r.width / 2 - (r.width - b) / 2 - cx / 512 * b * z;
+  ty = r.height / 2 - (r.height - b) / 2 - cy / 512 * b * z;
+  if (z === 1) { tx = 0; ty = 0; }
+  place();
+}
+
+// ---- the stage ----------------------------------------------------------------
+
+const refName = () => ref === 'remapster' && M().ref ? 'Remapster' : 'Game map';
+function refLayer() {
+  const m = M(), src = ref === 'remapster' && m.ref ? m.ref : m.src;
+  return `<div class="layer ref"><img src="${src}" alt="" draggable="false"></div>`;
+}
+function aiSrc() {
+  const m = M();
+  return m.ai || fileUrl(m.aipath) + '?t=' + Date.now();     // not there at build time: it may be now
+}
+function aiLayer(cls = '') {
+  return `<div class="layer ai ${cls}"><img class="ai-img" src="${aiSrc()}" alt="" draggable="false"></div>`;
+}
+const marksLayer = '<div class="wrap marks"><div class="layer"></div></div>';
+const gridLayer = (() => {
+  let s = '';
+  for (let i = 0; i <= 15; i++) {
+    const v = 16 + i * 32;
+    s += `<line x1="${v}" y1="16" x2="${v}" y2="496"/><line x1="16" y1="${v}" x2="496" y2="${v}"/>`;
+  }
+  return `<div class="wrap gridw"><div class="layer"><svg viewBox="0 0 512 512">${s}</svg></div></div>`;
+})();
+const tags = (l, r) => `<span class="tag l">${l}</span>` + (r ? `<span class="tag r">${r}</span>` : '');
+const over = gridLayer + marksLayer;
+
+function build() {
+  const st = $('#stage');
+  const pix = $('#pix').checked && refName() === 'Game map' ? ' pix' : '';
+  const R = refName();
+  if (mode === 'side') {
+    st.innerHTML = `<div class="vp${pix}">${tags(R)}<div class="wrap">${refLayer()}</div>${over}</div>` +
+      `<div class="vp">${tags('AI upscale')}<div class="wrap">${aiLayer()}</div>${over}</div>`;
+  } else if (mode === 'swipe') {
+    st.innerHTML = `<div class="vp${pix}">${tags(R, 'AI upscale')}` +
+      `<div class="wrap">${refLayer()}</div><div class="wrap vw">${aiLayer()}</div>${over}` +
+      `<div class="split"><div class="h"></div></div></div>`;
+  } else if (mode === 'blend') {
+    st.innerHTML = `<div class="vp${pix}">${tags(R + ' under the AI upscale')}` +
+      `<div class="wrap">${refLayer()}</div><div class="wrap bw">${aiLayer()}</div>${over}</div>`;
+  } else if (mode === 'diff') {
+    st.innerHTML = `<div class="vp${pix}">${tags('Difference: ' + R + ' against the AI upscale; black is a match')}` +
+      `<div class="wrap dw">${refLayer()}${aiLayer('dif')}</div>${over}</div>`;
+  } else {
+    st.innerHTML = `<div class="vp${pix}">${tags(mode === 'ref' ? R : 'AI upscale')}` +
+      `<div class="wrap">${mode === 'ref' ? refLayer() : aiLayer()}</div>${over}</div>`;
+  }
+  // an upscale that is not there: say so where it would be
+  document.querySelectorAll('.ai-img').forEach(img => img.onerror = () => {
+    img.parentNode.classList.add('gone');
+    const vp = img.closest('.vp');
+    if (!vp.querySelector('.miss')) vp.insertAdjacentHTML('beforeend', '<div class="miss">No upscale of this map yet</div>');
+  });
+  $('#mixw').hidden = !(mode === 'blend' || mode === 'diff');
+  $('#mixl').textContent = mode === 'diff' ? 'Gain' : 'AI';
+  $('#mix').value = mode === 'diff' ? (gainV - 1) / 7 * 100 : blendV;
+  mix();
+  drawMarks();
+  document.querySelectorAll('.vp').forEach(hook);
+  const sp = document.querySelector('.split .h');
+  if (sp) {
+    sp.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      const vp = sp.closest('.vp');
+      const move = ev => { const r = vp.getBoundingClientRect(); split = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); place(); };
+      const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+      addEventListener('pointermove', move); addEventListener('pointerup', up);
+    });
+  }
+  place();
+  // fetch the next map's upscale while this one is looked at
+  const nx = MAPS[step(1)];
+  if (nx && nx.ai && nx !== M()) new Image().src = nx.ai;
+}
+
+function mix() {
+  const bw = document.querySelector('.bw');
+  if (bw) bw.style.opacity = blendV / 100;
+  const dw = document.querySelector('.dw');
+  if (dw) dw.style.filter = `brightness(${gainV})`;
+}
+
+function base(vp) { const r = vp.getBoundingClientRect(); return Math.min(r.width, r.height); }
+
+function place() {
+  document.querySelectorAll('.vp').forEach(vp => {
+    const r = vp.getBoundingClientRect();
+    const S = base(vp) * z;
+    const ox = (r.width - base(vp)) / 2, oy = (r.height - base(vp)) / 2;
+    vp.querySelectorAll('.layer').forEach(l => {
+      l.style.width = S + 'px'; l.style.height = S + 'px';
+      l.style.left = (ox + tx) + 'px'; l.style.top = (oy + ty) + 'px';
+    });
+    const vw = vp.querySelector('.vw');
+    if (vw) vw.style.clipPath = `inset(0 0 0 ${split * r.width}px)`;
+    const sp = vp.querySelector('.split');
+    if (sp) sp.style.left = (split * r.width) + 'px';
+  });
+  $('#zoomv').textContent = (Math.round(z * 10) / 10) + '×';
+  document.querySelectorAll('#zooms button').forEach(b => b.classList.toggle('on', +b.dataset.z === z));
+}
+
+function zoomAt(nz, cx, cy, vp) {
+  nz = Math.min(16, Math.max(1, nz));
+  const r = vp.getBoundingClientRect();
+  const ox = (r.width - base(vp)) / 2, oy = (r.height - base(vp)) / 2;
+  const px = cx - ox, py = cy - oy;
+  tx = px - (px - tx) * nz / z; ty = py - (py - ty) * nz / z;
+  z = nz;
+  if (z === 1) { tx = 0; ty = 0; }
+  place();
+}
+
+function hook(vp) {
+  vp.addEventListener('wheel', e => {
+    e.preventDefault();
+    const r = vp.getBoundingClientRect();
+    zoomAt(z * Math.pow(1.0018, -e.deltaY), e.clientX - r.left, e.clientY - r.top, vp);
+  }, { passive: false });
+  vp.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+  vp.addEventListener('pointerdown', e => {
+    if (e.button === 0 && ((pinMode && !space) || e.shiftKey)) { e.preventDefault(); startMark(e, vp); return; }
+    vp.classList.add('drag');
+    const sx = e.clientX - tx, sy = e.clientY - ty;
+    const move = ev => { tx = ev.clientX - sx; ty = ev.clientY - sy; place(); };
+    const up = () => { vp.classList.remove('drag'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+  // where the pointer is, as the game's ruler and in map pixels
+  vp.addEventListener('pointermove', e => {
+    const [x, y] = toMap(vp, e);
+    $('#pos').textContent = x >= 0 && y >= 0 && x < 512 && y < 512
+      ? `${cellAt(x, y) || 'margin'} · ${Math.round(x)}, ${Math.round(y)}` : '';
+  });
+  vp.addEventListener('pointerleave', () => { $('#pos').textContent = ''; });
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === m));
+  build();
+}
+function setRef(r) {
+  ref = r;
+  document.querySelectorAll('#refs button').forEach(x => x.classList.toggle('on', x.dataset.r === r));
+  build();
+}
+
+function pick(i) {
+  cur = i; sel = null;
+  if (ref === 'remapster' && !M().ref) setRef('game');
+  cards(); side(); build();
+  const c = document.querySelector(`.card[data-i="${i}"]`);
+  if (c) c.scrollIntoView({ block: 'nearest' });
+  history.replaceState(null, '', '#' + M().key + (mode !== 'swipe' || ref !== 'game' ? '/' + mode : '') + (ref !== 'game' ? '/' + ref : ''));
+}
+
+// ---- feedback out -----------------------------------------------------------------
+
+function exportText() {
+  const head = [
+    `AI upscale review (page built ${BUILD.time || '?'} from ${BUILD.commit || '?'}; game maps in ${BUILD.src}, upscales in ${BUILD.ai})`,
+    'Marks give the game ruler\'s cell (A-O across, 1-15 down) and map pixels (x, y on the 512 map).', ''
+  ];
+  const out = [], ok = [], redo = [];
+  let rest = 0, restUsed = 0;
+  for (const m of MAPS) {
+    const s = store[m.key] || {};
+    const all = (s.marks || []).map((k, i) => [k, i + 1]);
+    const open = all.filter(([k]) => !k.done), fixed = all.length - open.length;
+    const notes = (s.notes || '').trim();
+    if (s.verdict === 'approved') ok.push(m.key); else if (s.verdict === 'changes') redo.push(m.key);
+    if (!s.verdict && !open.length && !notes) { if (m.ai) { rest++; if (m.used) restUsed++; } continue; }
+    const v = s.verdict === 'approved' ? 'APPROVED' : s.verdict === 'changes' ? 'NEEDS WORK' : 'not judged';
+    const use = m.used === 'remapster' ? ', UberMap uses Remapster' : m.used === 'game' ? ', UberMap uses the game map' : '';
+    out.push(`${m.name} (${m.key}${use}): ${v}${fixed ? ` (${fixed} mark${fixed > 1 ? 's' : ''} ticked fixed)` : ''}`);
+    if (notes) out.push('  ' + notes.replace(/\n/g, '\n  '));
+    for (const [k, n] of open) {
+      const at = k.w ? `box ${where(k)}, x ${k.x}-${k.x + k.w}, y ${k.y}-${k.y + k.h}` : `${where(k)}, x ${k.x}, y ${k.y}`;
+      const old = k.ver && m.aiv && k.ver !== m.aiv ? ' (marked on an earlier upscale)' : '';
+      const text = (k.text || '').trim().replace(/\s*\n\s*/g, ' / ') || '(no comment)';
+      out.push(`  #${n} ${at}${k.cat ? ` [${catName(k.cat)}]` : ''}${old}: ${text}`);
+    }
+  }
+  out.push('');
+  if (ok.length) out.push(`Approved (${ok.length}): ${ok.join(' ')}`);
+  const todo = MAPS.filter(m => stateOf(m) === 'approved' && (!m.inst || m.inst.stale)).map(m => m.key);
+  if (todo.length) out.push(`Approved, not installed yet (${todo.length}): ${todo.join(' ')}`);
+  if (redo.length) out.push(`Needs work (${redo.length}): ${redo.join(' ')}`);
+  out.push(`Upscaled, not reviewed: ${rest} (${restUsed} of them sheets UberMap draws)`);
+  return head.concat(out).join('\n');
+}
+
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+document.querySelectorAll('#refs button').forEach(b => b.onclick = () => { if (!b.disabled) setRef(b.dataset.r); });
+document.querySelectorAll('#zooms button').forEach(b => b.onclick = () => {
+  const vp = document.querySelector('.vp');
+  const r = vp.getBoundingClientRect();
+  zoomAt(+b.dataset.z, r.width / 2, r.height / 2, vp);
+});
+$('#mix').oninput = e => {
+  if (mode === 'diff') gainV = 1 + e.target.value / 100 * 7; else blendV = +e.target.value;
+  mix();
+};
+$('#mix').onchange = e => e.target.blur();      // let the arrow keys go back to the list
+$('#pix').onchange = build;
+$('#grid').onchange = e => $('#stage').classList.toggle('nogrid', !e.target.checked);
+$('#pin').onclick = () => setPin(!pinMode);
+$('#showmarks').onchange = e => $('#stage').classList.toggle('nomarks', !e.target.checked);
+$('#q').oninput = $('#show').onchange = $('#sort').onchange = () => cards();
+const verdict = v => {
+  const e = entry(M().key);
+  e.verdict = e.verdict === v ? undefined : v;
+  save(); verdictButtons(); cards();
+};
+$('#v-ok').onclick = () => verdict('approved');
+$('#v-no').onclick = () => verdict('changes');
+$('#notes').oninput = e => { entry(M().key).notes = e.target.value; save(); };
+$('#copy').onclick = async () => {
+  const text = exportText();
+  $('#out').hidden = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    $('#copied').textContent = 'Copied. Paste it into the chat.';
+  } catch {
+    $('#out').value = text; $('#out').hidden = false; $('#out').select();
+    $('#copied').textContent = 'Could not reach the clipboard: copy the text below.';
+  }
+};
+$('#save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([exportText()], { type: 'text/plain' }));
+  a.download = 'upscale-review-feedback.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+const MODES = ['swipe', 'side', 'blend', 'diff', 'ref', 'ai'];
+addEventListener('keydown', e => {
+  const typing = e.target.closest && e.target.closest('textarea, input:not([type=checkbox]), select');
+  if (e.key === 'Escape') {
+    if (typing) e.target.blur();
+    setPin(false);
+    if (sel) { sel = null; selectMark(null); }
+    return;
+  }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ') { e.preventDefault(); space = true; $('#stage').classList.add('space'); }
+  else if (e.key === 'p' || e.key === 'P') setPin(!pinMode);
+  else if (e.key === 'g' || e.key === 'G') { $('#grid').click(); }
+  else if (e.key === 't' || e.key === 'T') setMode(mode === 'ai' ? 'ref' : 'ai');
+  else if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
+  else if (e.key >= '1' && e.key <= '6') setMode(MODES[+e.key - 1]);
+  else if (e.key === 'Delete' && sel) delMark(sel);
+  else if (e.key === 'ArrowDown' || e.key === ']') { e.preventDefault(); pick(step(1)); }
+  else if (e.key === 'ArrowUp' || e.key === '[') { e.preventDefault(); pick(step(-1)); }
+});
+addEventListener('keyup', e => {
+  if (e.key === ' ') { if (!(e.target.closest && e.target.closest('textarea, input, select'))) e.preventDefault(); space = false; $('#stage').classList.remove('space'); }
+});
+addEventListener('resize', place);
+$('#stamp').textContent = `The game's map beside Grok's 2048 upscale. Built ${BUILD.time || '?'} from ${BUILD.commit || '?'}; run build_review.py again for new upscales.`;
+setPin(false);
+// index.html#89_0 opens that map; #89_0/side (or /blend, /diff, /ref, /ai) in that mode,
+// and #89_0/side/remapster against Remapster's art
+const [hk, hm, hr] = decodeURIComponent(location.hash.slice(1)).split('/');
+if (hr === 'remapster') {
+  ref = hr;
+  document.querySelectorAll('#refs button').forEach(x => x.classList.toggle('on', x.dataset.r === hr));
+}
+if (hm && MODES.includes(hm)) {
+  mode = hm;
+  document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === hm));
+}
+const first = MAPS.findIndex(m => m.key === hk);
+pick(first >= 0 ? first : Math.max(0, MAPS.findIndex(m => m.ai)));
+</script>
+</body>
+</html>
