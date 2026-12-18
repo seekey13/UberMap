@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 import base64
@@ -1869,6 +1870,15 @@ def vectorise(key, cfg, raw, base_dir, fams, compass):
 # review: original against vector, one page.
 # ---------------------------------------------------------------------------
 
+def git_out(*args):
+    """A git command's output, run here; '' where git can't answer."""
+    try:
+        r = subprocess.run(['git', *args], cwd=HERE, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return r.stdout.strip() if r.returncode == 0 else ''
+
+
 def cmd_review(a):
     cfg_all = load_maps_json()
     maps_dir = os.path.join(a.build, 'maps')
@@ -1894,8 +1904,16 @@ def cmd_review(a):
                       'leaders': d.get('leaders', 0), 'arrows': len(d.get('arrows', [])),
                       'icons': len(d.get('icons', [])),
                       'fills': len(d.get('fills', [])), 'family': d['family'], 'svg': svg})
+    # which build the page shows, so feedback written against an older one
+    # says so
+    when = time.strftime('%Y-%m-%d %H:%M')
+    commit = git_out('rev-parse', '--short', 'HEAD') or 'an unknown commit'
+    if git_out('status', '--porcelain', '--', '.'):
+        commit += ' with uncommitted changes'
+    stamp = {'time': when, 'commit': commit, 'stamp': f'{when} {commit}'}
     tpl = open(os.path.join(HERE, 'review.html'), encoding='utf-8').read()
     page = tpl.replace('/*MAPS*/[]', json.dumps(items, ensure_ascii=False).replace('</', '<\\/'))
+    page = page.replace('/*BUILD*/{}', json.dumps(stamp, ensure_ascii=False))
     with open(os.path.join(out, 'index.html'), 'w', encoding='utf-8') as fo:
         fo.write(page)
     print('review page:', os.path.join(out, 'index.html'), f'({len(items)} maps)')

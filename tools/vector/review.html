@@ -6,22 +6,24 @@
 <style>
   :root {
     --bg: #17181b; --panel: #202226; --line: #33363c; --text: #e6e3dc; --dim: #9a978f;
-    --accent: #d9a35b; --ok: #6fbf73; --warn: #e0a040;
+    --accent: #d9a35b; --ok: #6fbf73; --warn: #e0a040; --mark: #ff2f7d; --sel: #ffe14d;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  body { display: grid; grid-template-columns: 260px 1fr 300px; height: 100vh; }
+  body { display: grid; grid-template-columns: 260px 1fr 330px; height: 100vh; }
   aside, section { min-height: 0; }
   .list { border-right: 1px solid var(--line); overflow: auto; padding: 14px 10px; }
   .list h1 { font-size: 15px; margin: 2px 6px 4px; }
-  .list p.sub { color: var(--dim); font-size: 12px; margin: 0 6px 12px; }
+  .list p.sub { color: var(--dim); font-size: 12px; margin: 0 6px 6px; }
+  .list p.sum { font-size: 12px; margin: 0 6px 12px; }
   .card { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent;
     color: inherit; padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; font: inherit; }
   .card:hover { background: var(--panel); }
   .card.on { background: var(--panel); border-color: var(--line); }
   .card .nm { font-weight: 600; }
   .card .meta { color: var(--dim); font-size: 12px; }
+  .card .mkc { color: var(--mark); }
   .badge { float: right; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--dim); }
   .badge.approved { color: var(--ok); border-color: var(--ok); }
   .badge.changes { color: var(--warn); border-color: var(--warn); }
@@ -34,14 +36,19 @@
   .seg button.on { background: var(--accent); color: #1b1408; }
   .btn { border: 1px solid var(--line); border-radius: 8px; }
   .btn:hover, .seg button:hover:not(.on) { background: var(--panel); }
+  .btn.pin.on { background: var(--mark); border-color: var(--mark); color: #fff; }
+  kbd { font: 11px/1 "Segoe UI", sans-serif; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; opacity: .75; }
   .bar .sp { flex: 1; }
   .bar label { color: var(--dim); font-size: 12px; display: inline-flex; gap: 5px; align-items: center; }
   .zoomv { color: var(--dim); min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--text); font-size: 12px; min-width: 110px; font-variant-numeric: tabular-nums; }
 
   .stage { flex: 1; display: flex; gap: 10px; padding: 12px; min-height: 0; }
   .vp { position: relative; flex: 1; overflow: hidden; background: #0f1012; border-radius: 8px;
     cursor: grab; user-select: none; touch-action: none; }
   .vp.drag { cursor: grabbing; }
+  .pinning .vp { cursor: crosshair; }
+  .pinning.space .vp { cursor: grab; }
   .vp .tag { position: absolute; top: 8px; z-index: 5; font-size: 12px; padding: 2px 8px; border-radius: 6px;
     background: rgba(0,0,0,.6); color: var(--text); pointer-events: none; }
   .vp .tag.l { left: 8px; } .vp .tag.r { right: 8px; }
@@ -56,10 +63,31 @@
     background: var(--accent); cursor: ew-resize; box-shadow: 0 1px 6px rgba(0,0,0,.5); }
   .split .h::after { content: "\2194"; position: absolute; inset: 0; text-align: center; line-height: 26px; color: #1b1408; font-weight: 700; }
 
+  /* marks on the map: a ring on the spot (or a box round an area), its number beside it */
+  .marks { pointer-events: none; z-index: 3; }
+  .nomarks .marks { display: none; }
+  .mp, .mb { position: absolute; pointer-events: auto; cursor: move; }
+  .mp { width: 0; height: 0; }
+  .mp i { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid var(--mark); box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1.5px #fff; }
+  .mp i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 2px; margin: -1px; background: var(--mark); }
+  .mb { border: 2px solid var(--mark); box-shadow: 0 0 0 1.5px #fff, inset 0 0 0 1.5px #fff; }
+  .mp b, .mb b { position: absolute; background: var(--mark); color: #fff; font: 700 11px/15px "Segoe UI", sans-serif;
+    min-width: 19px; padding: 0 4px; text-align: center; border-radius: 8px; border: 1.5px solid #fff; white-space: nowrap; }
+  .mp b { left: 7px; top: -25px; }
+  .mb b { left: -3px; top: -21px; }
+  .mp.done i, .mb.done { border-color: var(--ok); }
+  .mp.done i::after, .mp.done b, .mb.done b { background: var(--ok); }
+  .mp.sel i, .mb.sel { border-color: var(--sel); }
+  .mp.sel i::after { background: var(--sel); }
+  .mp.sel b, .mb.sel b { background: var(--sel); color: #222; }
+  .mb.preview { border-style: dashed; pointer-events: none; }
+
   .side { border-left: 1px solid var(--line); overflow: auto; padding: 14px; }
   .side h2 { font-size: 16px; margin: 0 0 2px; }
   .side .k { color: var(--dim); font-size: 12px; margin-bottom: 10px; }
   .side h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 0 6px; }
+  .side h3 .cnt { text-transform: none; letter-spacing: 0; color: var(--mark); }
   table.m { width: 100%; border-collapse: collapse; font-size: 13px; }
   table.m td { padding: 3px 0; border-bottom: 1px solid var(--line); }
   table.m td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
@@ -67,20 +95,41 @@
   .chip { border: 1px solid var(--line); border-radius: 14px; padding: 3px 10px; font-size: 12px; cursor: pointer; background: none; color: var(--text); font: inherit; font-size: 12px; }
   .chip.off { color: var(--dim); text-decoration: line-through; opacity: .6; }
   .note { color: var(--dim); font-size: 13px; }
-  textarea { width: 100%; min-height: 110px; background: #121316; color: var(--text); border: 1px solid var(--line);
+  textarea { width: 100%; min-height: 90px; background: #121316; color: var(--text); border: 1px solid var(--line);
     border-radius: 8px; padding: 8px; font: inherit; resize: vertical; }
   .verdict { display: flex; gap: 8px; margin-top: 8px; }
   .verdict .btn { flex: 1; }
   .verdict .btn.ok.on { background: var(--ok); color: #0d1a0e; border-color: var(--ok); }
   .verdict .btn.no.on { background: var(--warn); color: #1d1405; border-color: var(--warn); }
-  .copy { margin-top: 14px; width: 100%; }
+  .acts { display: flex; gap: 8px; margin-top: 12px; }
+  .acts .btn { flex: 1; }
   .hint { color: var(--dim); font-size: 12px; margin-top: 6px; }
+  #out { margin-top: 8px; min-height: 160px; font: 12px/1.4 Consolas, monospace; }
+
+  .mk { border: 1px solid var(--line); border-radius: 8px; padding: 6px 7px 7px; margin-bottom: 6px; }
+  .mk.sel { border-color: var(--sel); }
+  .mk.done { opacity: .6; }
+  .mk .top { display: flex; gap: 7px; align-items: center; margin-bottom: 5px; }
+  .mk .n { background: var(--mark); color: #fff; font: 700 11px/17px "Segoe UI", sans-serif; border-radius: 8px;
+    padding: 0 6px; min-width: 22px; cursor: pointer; border: 0; }
+  .mk.sel .n { background: var(--sel); color: #222; }
+  .mk.done .n { background: var(--ok); }
+  .mk .cell { color: var(--dim); font-size: 12px; flex: 1; cursor: pointer; }
+  .mk .cell:hover { color: var(--text); }
+  .mk label { font-size: 12px; color: var(--dim); display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
+  .mk .x { background: none; border: 0; color: var(--dim); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+  .mk .x:hover { color: var(--text); }
+  .mk select { width: 100%; margin-bottom: 5px; background: #121316; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; font: inherit; font-size: 12px; padding: 2px 4px; }
+  .mk textarea { min-height: 46px; font-size: 13px; padding: 5px 7px; border-radius: 6px; }
+  .empty { color: var(--dim); font-size: 12px; }
 </style>
 </head>
 <body>
 <aside class="list">
   <h1>Vector maps</h1>
-  <p class="sub">The game's map beside the vector one. Approve each, or say what needs work.</p>
+  <p class="sub" id="stamp"></p>
+  <p class="sum" id="sum"></p>
   <div id="cards"></div>
 </aside>
 
@@ -93,9 +142,12 @@
       <button data-z="1">Fit</button><button data-z="2">2×</button><button data-z="4">4×</button><button data-z="8">8×</button>
     </div>
     <span class="zoomv" id="zoomv">1×</span>
+    <button class="btn pin" id="pin" title="Mark a mistake: click a spot, or drag a box round an area">Mark <kbd>P</kbd></button>
+    <label><input type="checkbox" id="showmarks" checked> Show marks</label>
     <label><input type="checkbox" id="pix"> Game map as pixels</label>
     <span class="sp"></span>
-    <span class="hint">Scroll to zoom, drag to move</span>
+    <span class="pos" id="pos"></span>
+    <span class="hint" id="hint">Scroll zooms, drag moves</span>
   </div>
   <div class="stage" id="stage"></div>
 </section>
@@ -104,44 +156,89 @@
   <h2 id="t-name"></h2>
   <div class="k" id="t-key"></div>
   <div class="note" id="t-note"></div>
-  <h3>Layers</h3>
-  <div class="chips" id="layers"></div>
-  <h3>Measures</h3>
-  <table class="m" id="t-metrics"></table>
   <h3>Your verdict</h3>
   <div class="verdict">
     <button class="btn ok" id="v-ok">Approve</button>
     <button class="btn no" id="v-no">Needs work</button>
   </div>
-  <h3>Notes</h3>
-  <textarea id="notes" placeholder="What to change: a spot, a label, a colour…"></textarea>
-  <button class="btn copy" id="copy">Copy all feedback</button>
-  <div class="hint" id="copied">Paste it back into the chat.</div>
+  <h3>Marks <span class="cnt" id="mk-n"></span></h3>
+  <div id="marks"></div>
+  <h3>General notes</h3>
+  <textarea id="notes" placeholder="Anything that isn't one spot: the whole map's colour, a family-wide habit…"></textarea>
+  <div class="acts">
+    <button class="btn" id="copy">Copy all feedback</button>
+    <button class="btn" id="save">Save as file</button>
+  </div>
+  <div class="hint" id="copied">Paste it into the chat. Verdicts, marks and notes stay in this browser, rebuild after rebuild.</div>
+  <textarea id="out" readonly hidden></textarea>
+  <h3>Layers</h3>
+  <div class="chips" id="layers"></div>
+  <h3>Measures</h3>
+  <table class="m" id="t-metrics"></table>
 </aside>
 
 <script>
 const MAPS = /*MAPS*/[];
+const BUILD = /*BUILD*/{};
 const LAYERS = [
   ['paper', 'Paper'], ['frame', 'Frame'], ['light', 'Light'], ['fills', 'Fills'], ['lines', 'Lines'],
   ['patches', 'Patches'], ['leaders', 'Leaders'], ['arrows', 'Arrows'], ['symbols', 'Compass'], ['ribbon', 'Ribbon'], ['icons', 'Icons'], ['text', 'Text']
 ];
+// what kind of mistake a mark is
+const CATS = [
+  ['', 'Kind of mistake…'], ['shape', 'Shape or edge wrong'], ['missing', 'Missing from the vector'],
+  ['extra', "Shouldn't be there"], ['text', 'Label or text'], ['colour', 'Colour or shading'],
+  ['icon', 'Icon or symbol'], ['leader', 'Leader or arrow'], ['other', 'Other']
+];
+const catName = v => (CATS.find(c => c[0] === v) || ['', v])[1];
 const KEY = 'ubermap-vector-review';
 const store = JSON.parse(localStorage.getItem(KEY) || '{}');
 const save = () => localStorage.setItem(KEY, JSON.stringify(store));
+const entry = k => (store[k] = store[k] || {});
+const marksOf = k => (store[k] && store[k].marks) || [];
 
 let cur = 0, mode = 'swipe', z = 1, tx = 0, ty = 0, split = 0.5;
+let pinMode = false, space = false, sel = null;
 const hidden = new Set();
 const $ = (s) => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// The game's grid: a 16 px border, then 15 cells of 32 px, lettered A-O
+// across and numbered 1-15 down (lib/zonegrid.lua).
+function cellAt(x, y) {
+  const c = Math.floor((x - 16) / 32), r = Math.floor((y - 16) / 32);
+  return c < 0 || r < 0 || c > 14 || r > 14 ? null : String.fromCharCode(65 + c) + '-' + (r + 1);
+}
+function where(m) {
+  const a = cellAt(m.x, m.y) || 'margin';
+  if (!m.w) return a;
+  const b = cellAt(m.x + m.w - 0.5, m.y + m.h - 0.5) || 'margin';
+  return a === b ? a : a + ' to ' + b;
+}
 
 function cards() {
+  let ap = 0, ch = 0, open = 0;
   $('#cards').innerHTML = MAPS.map((m, i) => {
     const st = (store[m.key] || {}).verdict;
+    const n = marksOf(m.key).filter(k => !k.done).length;
+    if (st === 'approved') ap++; else if (st === 'changes') ch++;
+    open += n;
     const b = st === 'approved' ? '<span class="badge approved">approved</span>'
       : st === 'changes' ? '<span class="badge changes">needs work</span>' : '<span class="badge">to review</span>';
     return `<button class="card${i === cur ? ' on' : ''}" data-i="${i}">${b}<div class="nm">${m.name}</div>` +
-      `<div class="meta">${m.key} · ${m.family} · ${m.kb} KB</div></button>`;
+      `<div class="meta">${m.key} · ${m.family} · ${m.kb} KB` +
+      `${n ? ` · <span class="mkc">${n} mark${n > 1 ? 's' : ''}</span>` : ''}</div></button>`;
   }).join('');
+  $('#sum').textContent = `${MAPS.length} maps: ${ap} approved, ${ch} need work, ${MAPS.length - ap - ch} to review` +
+    (open ? `; ${open} open mark${open > 1 ? 's' : ''}` : '');
   document.querySelectorAll('.card').forEach(c => c.onclick = () => pick(+c.dataset.i));
+}
+
+function verdictButtons() {
+  const s = store[MAPS[cur].key] || {};
+  $('#v-ok').classList.toggle('on', s.verdict === 'approved');
+  $('#v-no').classList.toggle('on', s.verdict === 'changes');
 }
 
 function side() {
@@ -155,10 +252,9 @@ function side() {
     ['SVG size', m.kb + ' KB'], ['Labels', m.labels], ['Leaders', m.leaders], ['Arrows', m.arrows], ['Icons', m.icons], ['Fills', m.fills]
   ];
   $('#t-metrics').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
-  const s = store[m.key] || {};
-  $('#notes').value = s.notes || '';
-  $('#v-ok').classList.toggle('on', s.verdict === 'approved');
-  $('#v-no').classList.toggle('on', s.verdict === 'changes');
+  $('#notes').value = (store[m.key] || {}).notes || '';
+  verdictButtons();
+  renderMarks();
   $('#layers').innerHTML = LAYERS.map(([id, nm]) =>
     `<button class="chip${hidden.has(id) ? ' off' : ''}" data-l="${id}">${nm}</button>`).join('');
   document.querySelectorAll('.chip').forEach(c => c.onclick = () => {
@@ -168,6 +264,167 @@ function side() {
     layers();
   });
 }
+
+// ---- marks: the side panel's list -------------------------------------------
+
+function renderMarks() {
+  const ms = marksOf(MAPS[cur].key);
+  const open = ms.filter(m => !m.done).length;
+  $('#mk-n').textContent = ms.length ? `${open} open${ms.length > open ? `, ${ms.length - open} fixed` : ''}` : '';
+  $('#marks').innerHTML = ms.length ? ms.map((m, i) =>
+    `<div class="mk${m.done ? ' done' : ''}${m.id === sel ? ' sel' : ''}" data-id="${m.id}">` +
+    `<div class="top"><button class="n" title="Zoom to it">${i + 1}</button>` +
+    `<span class="cell" title="Zoom to it">${where(m)}${m.w ? ' · box' : ''} · ${m.x}, ${m.y}</span>` +
+    `<label title="Fixed: kept here, left out of the copied feedback"><input type="checkbox"${m.done ? ' checked' : ''}> fixed</label>` +
+    `<button class="x" title="Delete this mark">×</button></div>` +
+    `<select>${CATS.map(([v, t]) => `<option value="${v}"${(m.cat || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>` +
+    `<textarea placeholder="What's wrong here?">${esc(m.text || '')}</textarea></div>`).join('')
+    : '<div class="empty">None yet. Press <b>P</b> (or hold <b>Shift</b>), then click a spot or drag a box, on either map.</div>';
+  $('#marks').querySelectorAll('.mk').forEach(el => {
+    const m = ms.find(x => x.id === el.dataset.id);
+    el.querySelector('.n').onclick = el.querySelector('.cell').onclick = () => { selectMark(m.id); zoomTo(m); };
+    el.querySelector('select').onchange = e => { m.cat = e.target.value; save(); };
+    el.querySelector('input').onchange = e => { m.done = e.target.checked; save(); renderMarks(); cards(); };
+    el.querySelector('.x').onclick = () => delMark(m.id);
+    const ta = el.querySelector('textarea');
+    ta.oninput = () => { m.text = ta.value; save(); drawMarks(); };
+    ta.onfocus = () => { if (sel !== m.id) selectMark(m.id); };
+  });
+  drawMarks();
+}
+
+function selectMark(id, focus) {
+  sel = id;
+  document.querySelectorAll('.mk, .marks [data-id]').forEach(el => el.classList.toggle('sel', el.dataset.id === id));
+  const el = document.querySelector(`.mk[data-id="${id}"]`);
+  if (el) {
+    el.scrollIntoView({ block: 'nearest' });
+    if (focus) el.querySelector('textarea').focus();
+  }
+}
+
+function addMark(m) {
+  const e = entry(MAPS[cur].key);
+  e.marks = e.marks || [];
+  Object.assign(m, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: '', text: '', build: BUILD.stamp });
+  e.marks.push(m);
+  // a mark is a mistake: a map with one needs work, unless already judged
+  if (!e.verdict) e.verdict = 'changes';
+  save();
+  sel = m.id;
+  renderMarks(); cards(); verdictButtons();
+  selectMark(m.id, true);
+}
+
+function delMark(id) {
+  const e = entry(MAPS[cur].key);
+  const m = (e.marks || []).find(x => x.id === id);
+  if (!m || (m.text && !confirm('Delete this mark and its comment?'))) return;
+  e.marks = e.marks.filter(x => x.id !== id);
+  if (sel === id) sel = null;
+  save(); renderMarks(); cards();
+}
+
+// ---- marks: on the map ------------------------------------------------------
+
+const pct = v => (v / 5.12) + '%';
+function markHTML(m, i) {
+  const cls = (m.done ? ' done' : '') + (m.id === sel ? ' sel' : '');
+  const tip = esc(`#${i + 1}${m.cat ? ' ' + catName(m.cat) : ''}${m.text ? ': ' + m.text : ''}`);
+  return m.w
+    ? `<div class="mb${cls}" data-id="${m.id}" title="${tip}" style="left:${pct(m.x)};top:${pct(m.y)};width:${pct(m.w)};height:${pct(m.h)}"><b>${i + 1}</b></div>`
+    : `<div class="mp${cls}" data-id="${m.id}" title="${tip}" style="left:${pct(m.x)};top:${pct(m.y)}"><i></i><b>${i + 1}</b></div>`;
+}
+
+function drawMarks() {
+  const ms = marksOf(MAPS[cur].key);
+  const h = ms.map(markHTML).join('');
+  document.querySelectorAll('.marks .layer').forEach(l => {
+    l.innerHTML = h;
+    l.querySelectorAll('[data-id]').forEach(hookMark);
+  });
+}
+
+function preview(b) {
+  document.querySelectorAll('.marks .layer').forEach(l => {
+    let p = l.querySelector('.preview');
+    if (!b) { if (p) p.remove(); return; }
+    if (!p) { p = document.createElement('div'); p.className = 'mb preview'; l.appendChild(p); }
+    Object.assign(p.style, { left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) });
+  });
+}
+
+// a mark on the map: click it to pick it, drag it to move it
+function hookMark(el) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.stopPropagation(); e.preventDefault();
+    const id = el.dataset.id, m = marksOf(MAPS[cur].key).find(x => x.id === id);
+    const k = 512 / el.closest('.layer').getBoundingClientRect().width;
+    const sx = e.clientX, sy = e.clientY, x0 = m.x, y0 = m.y;
+    let moved = false;
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+      moved = true;
+      m.x = Math.round(clamp(x0 + (ev.clientX - sx) * k, 0, 512 - (m.w || 0)));
+      m.y = Math.round(clamp(y0 + (ev.clientY - sy) * k, 0, 512 - (m.h || 0)));
+      document.querySelectorAll(`.marks [data-id="${id}"]`).forEach(n => { n.style.left = pct(m.x); n.style.top = pct(m.y); });
+    };
+    const up = () => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+      if (moved) { save(); renderMarks(); }
+      selectMark(id, !moved);
+    };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
+}
+
+function toMap(vp, ev) {
+  const r = vp.querySelector('.layer').getBoundingClientRect();
+  return [(ev.clientX - r.left) / r.width * 512, (ev.clientY - r.top) / r.height * 512];
+}
+
+// click: a mark on that spot; drag: a box round the area
+function startMark(e, vp) {
+  const [x0, y0] = toMap(vp, e).map(v => clamp(v, 0, 512));
+  const sx = e.clientX, sy = e.clientY;
+  let box = null;
+  const move = ev => {
+    if (!box && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+    const [x1, y1] = toMap(vp, ev).map(v => clamp(v, 0, 512));
+    box = { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) };
+    preview(box);
+  };
+  const up = () => {
+    removeEventListener('pointermove', move); removeEventListener('pointerup', up);
+    preview(null);
+    const m = box && box.w >= 3 && box.h >= 3 ? box : { x: x0, y: y0 };
+    for (const f in m) m[f] = Math.round(m[f]);
+    addMark(m);
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+}
+
+function setPin(on) {
+  pinMode = on;
+  $('#pin').classList.toggle('on', on);
+  $('#stage').classList.toggle('pinning', on);
+  $('#hint').textContent = on ? 'Marking: click a spot or drag a box · Space+drag moves · Esc stops'
+    : 'Scroll zooms, drag moves · P or Shift+click marks';
+}
+
+function zoomTo(m) {
+  const vp = document.querySelector('.vp');
+  const r = vp.getBoundingClientRect(), b = base(vp);
+  const cx = m.x + (m.w || 0) / 2, cy = m.y + (m.h || 0) / 2;
+  z = clamp(512 / Math.max(m.w || 0, m.h || 0, 64) * 0.5, 1, 8);
+  tx = r.width / 2 - (r.width - b) / 2 - cx / 512 * b * z;
+  ty = r.height / 2 - (r.height - b) / 2 - cy / 512 * b * z;
+  if (z === 1) { tx = 0; ty = 0; }
+  place();
+}
+
+// ---- the stage ----------------------------------------------------------------
 
 function layers() {
   document.querySelectorAll('.vec svg').forEach(svg => {
@@ -184,23 +441,25 @@ function origLayer() {
 function vecLayer() {
   return `<div class="layer vec">${MAPS[cur].svg}</div>`;
 }
+const marksLayer = '<div class="wrap marks"><div class="layer"></div></div>';
 
 function build() {
   const st = $('#stage');
   const pix = $('#pix').checked ? ' pix' : '';
   if (mode === 'side') {
-    st.innerHTML = `<div class="vp${pix}"><span class="tag l">Game</span><div class="wrap">${origLayer()}</div></div>` +
-      `<div class="vp"><span class="tag l">Vector</span><div class="wrap">${vecLayer()}</div></div>`;
+    st.innerHTML = `<div class="vp${pix}"><span class="tag l">Game</span><div class="wrap">${origLayer()}</div>${marksLayer}</div>` +
+      `<div class="vp"><span class="tag l">Vector</span><div class="wrap">${vecLayer()}</div>${marksLayer}</div>`;
   } else if (mode === 'swipe') {
     st.innerHTML = `<div class="vp${pix}"><span class="tag l">Game</span><span class="tag r">Vector</span>` +
-      `<div class="wrap">${origLayer()}</div><div class="wrap vw">${vecLayer()}</div>` +
+      `<div class="wrap">${origLayer()}</div><div class="wrap vw">${vecLayer()}</div>${marksLayer}` +
       `<div class="split"><div class="h"></div></div></div>`;
   } else {
     st.innerHTML = `<div class="vp${pix}"><span class="tag l">${mode === 'orig' ? 'Game' : 'Vector'}</span>` +
-      `<div class="wrap">${mode === 'orig' ? origLayer() : vecLayer()}</div></div>`;
+      `<div class="wrap">${mode === 'orig' ? origLayer() : vecLayer()}</div>${marksLayer}</div>`;
   }
   document.querySelectorAll('.vec svg').forEach(s => { s.removeAttribute('width'); s.removeAttribute('height'); });
   layers();
+  drawMarks();
   document.querySelectorAll('.vp').forEach(hook);
   const sp = document.querySelector('.split .h');
   if (sp) {
@@ -252,16 +511,53 @@ function hook(vp) {
     const r = vp.getBoundingClientRect();
     zoomAt(z * Math.pow(1.0018, -e.deltaY), e.clientX - r.left, e.clientY - r.top, vp);
   }, { passive: false });
+  vp.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
   vp.addEventListener('pointerdown', e => {
+    if (e.button === 0 && ((pinMode && !space) || e.shiftKey)) { e.preventDefault(); startMark(e, vp); return; }
     vp.classList.add('drag');
     const sx = e.clientX - tx, sy = e.clientY - ty;
     const move = ev => { tx = ev.clientX - sx; ty = ev.clientY - sy; place(); };
     const up = () => { vp.classList.remove('drag'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   });
+  // where the pointer is, as the game's ruler and in map pixels
+  vp.addEventListener('pointermove', e => {
+    const [x, y] = toMap(vp, e);
+    $('#pos').textContent = x >= 0 && y >= 0 && x < 512 && y < 512
+      ? `${cellAt(x, y) || 'margin'} · ${Math.round(x)}, ${Math.round(y)}` : '';
+  });
+  vp.addEventListener('pointerleave', () => { $('#pos').textContent = ''; });
 }
 
-function pick(i) { cur = i; cards(); side(); build(); }
+function pick(i) { cur = i; sel = null; cards(); side(); build(); }
+
+// ---- feedback out -----------------------------------------------------------------
+
+function exportText() {
+  const head = [
+    `Vector map review (page built ${BUILD.time || '?'} from ${BUILD.commit || '?'})`,
+    'Marks give the game ruler\'s cell (A-O across, 1-15 down) and map pixels (x, y on the 512 map).', ''
+  ];
+  const out = [], rest = [];
+  for (const m of MAPS) {
+    const s = store[m.key] || {};
+    const all = (s.marks || []).map((k, i) => [k, i + 1]);
+    const open = all.filter(([k]) => !k.done), fixed = all.length - open.length;
+    const notes = (s.notes || '').trim();
+    if (!s.verdict && !open.length && !notes) { rest.push(m.name); continue; }
+    const v = s.verdict === 'approved' ? 'APPROVED' : s.verdict === 'changes' ? 'NEEDS WORK' : 'not judged';
+    out.push(`${m.name} (${m.key}): ${v}${fixed ? ` (${fixed} mark${fixed > 1 ? 's' : ''} ticked fixed)` : ''}`);
+    if (notes) out.push('  ' + notes.replace(/\n/g, '\n  '));
+    for (const [k, n] of open) {
+      const at = k.w ? `box ${where(k)}, x ${k.x}-${k.x + k.w}, y ${k.y}-${k.y + k.h}` : `${where(k)}, x ${k.x}, y ${k.y}`;
+      const old = k.build && BUILD.stamp && k.build !== BUILD.stamp ? ' (marked on an earlier build)' : '';
+      const text = (k.text || '').trim().replace(/\s*\n\s*/g, ' / ') || '(no comment)';
+      out.push(`  #${n} ${at}${k.cat ? ` [${catName(k.cat)}]` : ''}${old}: ${text}`);
+    }
+  }
+  if (rest.length) out.push('', `Not reviewed: ${rest.join(', ')}`);
+  return head.concat(out).join('\n');
+}
 
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => {
   mode = b.dataset.m;
@@ -274,26 +570,55 @@ document.querySelectorAll('#zooms button').forEach(b => b.onclick = () => {
   zoomAt(+b.dataset.z, r.width / 2, r.height / 2, vp);
 });
 $('#pix').onchange = build;
+$('#pin').onclick = () => setPin(!pinMode);
+$('#showmarks').onchange = e => $('#stage').classList.toggle('nomarks', !e.target.checked);
 const verdict = v => {
-  const k = MAPS[cur].key;
-  store[k] = store[k] || {};
-  store[k].verdict = store[k].verdict === v ? undefined : v;
-  save(); side(); cards();
+  const e = entry(MAPS[cur].key);
+  e.verdict = e.verdict === v ? undefined : v;
+  save(); verdictButtons(); cards();
 };
 $('#v-ok').onclick = () => verdict('approved');
 $('#v-no').onclick = () => verdict('changes');
-$('#notes').oninput = e => { const k = MAPS[cur].key; store[k] = store[k] || {}; store[k].notes = e.target.value; save(); };
+$('#notes').oninput = e => { entry(MAPS[cur].key).notes = e.target.value; save(); };
 $('#copy').onclick = async () => {
-  const lines = MAPS.map(m => {
-    const s = store[m.key] || {};
-    const v = s.verdict === 'approved' ? 'APPROVED' : s.verdict === 'changes' ? 'NEEDS WORK' : 'not reviewed';
-    return `${m.name} (${m.key}): ${v}${s.notes ? '\n  ' + s.notes.trim().replace(/\n/g, '\n  ') : ''}`;
-  });
-  const text = 'Vector map review\n' + lines.join('\n');
-  try { await navigator.clipboard.writeText(text); $('#copied').textContent = 'Copied. Paste it back into the chat.'; }
-  catch { $('#notes').value = text; $('#copied').textContent = 'Could not copy: the text is in the notes box.'; }
+  const text = exportText();
+  $('#out').hidden = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    $('#copied').textContent = 'Copied. Paste it into the chat.';
+  } catch {
+    $('#out').value = text; $('#out').hidden = false; $('#out').select();
+    $('#copied').textContent = 'Could not reach the clipboard: copy the text below.';
+  }
 };
+$('#save').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([exportText()], { type: 'text/plain' }));
+  a.download = 'vector-review-feedback.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+addEventListener('keydown', e => {
+  const typing = e.target.closest && e.target.closest('textarea, input, select');
+  if (e.key === 'Escape') {
+    if (typing) e.target.blur();
+    setPin(false);
+    if (sel) { sel = null; selectMark(null); }
+    return;
+  }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ') { e.preventDefault(); space = true; $('#stage').classList.add('space'); }
+  else if (e.key === 'p' || e.key === 'P') setPin(!pinMode);
+  else if (e.key === 'Delete' && sel) delMark(sel);
+  else if (e.key === 'ArrowDown' || e.key === ']') { e.preventDefault(); pick((cur + 1) % MAPS.length); }
+  else if (e.key === 'ArrowUp' || e.key === '[') { e.preventDefault(); pick((cur + MAPS.length - 1) % MAPS.length); }
+});
+addEventListener('keyup', e => {
+  if (e.key === ' ') { if (!(e.target.closest && e.target.closest('textarea, input, select'))) e.preventDefault(); space = false; $('#stage').classList.remove('space'); }
+});
 addEventListener('resize', place);
+$('#stamp').textContent = `The game's map beside the vector one. Built ${BUILD.time || '?'} from ${BUILD.commit || '?'}.`;
+setPin(false);
 // index.html#89_0 opens that map; #89_0/side (or /orig, /vec) in that mode
 const [hk, hm] = decodeURIComponent(location.hash.slice(1)).split('/');
 if (hm && document.querySelector(`#modes button[data-m="${hm}"]`)) {
