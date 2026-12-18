@@ -460,6 +460,9 @@ function side() {
   const AUTO = { pass: 'passed', aligned: 'passed once rescaled into place', review: '<span class="prob">failed: look at it</span>',
     waiting: 'no upscale yet' };
   if (m.auto) rows.push(['Automated checks', AUTO[m.auto] + (m.others ? ` · best of ${m.others + 1} upscales` : '')]);
+  if (m.bot) rows.push(['Grok Bot\'s own check', (m.bot.status === 'pass' ? 'passed' : `<span class="minor">${esc(m.bot.status)}</span>`) +
+    (m.bot.attempts ? ` after ${m.bot.attempts} tr${m.bot.attempts > 1 ? 'ies' : 'y'}` : '') +
+    (m.bot.status !== 'pass' && m.bot.note ? ` · ${esc(m.bot.note)}` : '')]);
   if (t && t.problems) {
     const pr = t.problems.map(x => `<span class="prob">${PROB[x] || x}</span>`)
       .concat((t.minor || []).map(x => `<span class="minor">${PROB[x] || x}</span>`));

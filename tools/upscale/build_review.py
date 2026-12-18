@@ -615,6 +615,16 @@ def main():
                 row['came'] = came + (' (same picture)' if tri['from'] != k else '') + \
                     (', rescaled into place' if al['status'] == 'aligned' else '')
                 row['others'] = len(tri.get('others', []))
+                verdict = f.with_suffix('.json')        # the Grok Bot's own verdict on its redo
+                if f.parent.resolve() != ai_dir.resolve() and verdict.exists():
+                    try:
+                        bv = json.loads(verdict.read_text(encoding='utf-8-sig'))
+                        notes = bv.get('notes') or ''        # a list, or (sometimes) one string
+                        row['bot'] = {'status': bv.get('status', ''),
+                                      'attempts': bv.get('attempts') or bv.get('generations_used'),
+                                      'note': str(notes[0] if isinstance(notes, list) and notes else notes)[:400]}
+                    except (OSError, ValueError):
+                        pass
         if k in installed:
             i = installed[k]
             same = has_ai and i.get('ai_bytes') == st.st_size and i.get('ai_mtime') == int(st.st_mtime)
