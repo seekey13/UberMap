@@ -149,9 +149,10 @@ def notice_block(manifest):
     tail_w = ('%d is a map UberMap does not draw yet' if w == 1 else
               '%d are maps UberMap does not draw yet') % w
     prose = (
-        head + ' of the game\'s own map, generated at 2048×2048 with Grok '
-        '(xAI) image generation and approved by eye against the original, '
-        'then reduced to 256 colours and recompressed with oxipng the same '
+        head + ' of the game\'s own map, drawn with Grok (xAI) image '
+        'generation, enlarged to 2048×2048 with Lanczos where Grok drew it '
+        'smaller, and approved by eye against the original, then reduced to '
+        '256 colours and recompressed with oxipng the same '
         'way as the Remapster art. ' + who + ' **not** under CC BY-SA. Where '
         'a file of the same name is listed above, the upscale has replaced '
         'it: %d replace%s Remapster\'s art, %d replace%s the game\'s 512 px '

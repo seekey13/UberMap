@@ -60,6 +60,21 @@ the in-game map of FINAL FANTASY XI, read out of the game's own data files by
 `190_1`, `193_1`, `204_1`, `204_15`, `205_3`, `205_4`, `205_18`, `208_1`,
 `208_4`, `213_0`, `247_0`, `250_0`
 
+<!-- ai-upscales:start -->
+## AI upscales
+
+These 5 files are neither Remapster's nor the game's maps as the game ships
+them. Each is an AI upscale of the game's own map, drawn with Grok (xAI) image
+generation, enlarged to 2048×2048 with Lanczos where Grok drew it smaller, and
+approved by eye against the original, then reduced to 256 colours and
+recompressed with oxipng the same way as the Remapster art. They are **not**
+under CC BY-SA. Where a file of the same name is listed above, the upscale has
+replaced it: 0 replace Remapster's art, 0 replace the game's 512 px maps, and
+5 are maps UberMap does not draw yet.
+
+`46_0`, `220_0`, `221_0`, `227_0`, `228_0`
+<!-- ai-upscales:end -->
+
 These images are Square Enix's.
 
 FINAL FANTASY XI is a registered trademark of Square Enix Co., Ltd. The map
