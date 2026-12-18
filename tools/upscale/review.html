@@ -112,6 +112,10 @@
   .side .k { color: var(--dim); font-size: 12px; }
   .side .use { font-size: 13px; margin: 6px 0 2px; }
   .side .file { color: var(--dim); font-size: 11px; word-break: break-all; margin-bottom: 8px; }
+  .side .past { font-size: 12px; border-left: 2px solid var(--warn); padding: 2px 0 2px 8px; margin: 4px 0 8px; }
+  .side .past div + div { margin-top: 6px; }
+  .side .past .when { color: var(--warn); }
+  .side .past a { color: var(--accent); cursor: pointer; }
   .side h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 16px 0 6px; }
   .side h3 .cnt { text-transform: none; letter-spacing: 0; color: var(--mark); }
   table.m { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -157,6 +161,7 @@
     <div class="row">
       <select id="show" title="Which maps to list">
         <option value="all">All maps</option>
+        <option value="again">Redone after you turned it down</option>
         <option value="autofail">Failed the automated checks</option>
         <option value="autopass">Passed the automated checks</option>
         <option value="aligned">Rescaled into place</option>
@@ -211,6 +216,7 @@
   <div class="use" id="t-use"></div>
   <div class="use ins" id="t-ins"></div>
   <div class="file" id="t-file"></div>
+  <div class="past" id="t-past" hidden></div>
   <h3>Your verdict</h3>
   <div class="verdict">
     <button class="btn ok" id="v-ok">Approve</button>
@@ -283,10 +289,40 @@ function cellBox(name) {
 // ---- the list -------------------------------------------------------------------
 
 const stateOf = m => (store[m.key] || {}).verdict;
+// The upscale a verdict is about: the source file triage kept (before any rescaling).
+const upOf = m => m.upfile || (m.ai ? m.aipath : '');
+// What was said about upscales this picture no longer shows: filed by archive(),
+// or, in a browser without them, what rejected.json recorded.
+const pastOf = m => ((store[m.key] || {}).past && store[m.key].past.length ? store[m.key].past
+  : (m.rej || []).map(r => ({ verdict: 'changes', notes: r.notes, marks: r.marks, on: r.file, until: r.on })));
+const redoneAfter = m => !!m.ai && !stateOf(m) && pastOf(m).some(p => p.verdict === 'changes');
+// A verdict holds for the upscale it was given on (e.on).  When the picture shows
+// another, the verdict, notes and marks move to e.past and it is to review again.
+// A verdict from before verdicts named their upscale is taken to be about the one
+// shown now, unless it is "needs work" and rejected.json says that upscale was
+// turned down (so what is shown now is a redo).
+function archive() {
+  let moved = 0;
+  for (const m of MAPS) {
+    const e = store[m.key], up = upOf(m);
+    if (!e || !up) continue;
+    const said = e.verdict || (e.notes || '').trim() || (e.marks || []).length;
+    if (!said) continue;
+    const stale = e.on ? e.on !== up : e.verdict === 'changes' && !!(m.rej && m.rej.length);
+    if (!stale) { if (e.verdict && !e.on) e.on = up; continue; }
+    e.past = (e.past || []).concat([{ verdict: e.verdict || '', notes: e.notes || '', marks: e.marks || [],
+      on: e.on || m.rej[m.rej.length - 1].file, until: BUILD.time || '' }]);
+    delete e.verdict; delete e.notes; delete e.marks; delete e.on;
+    moved++;
+  }
+  save();
+  return moved;
+}
 function passes(m) {
   const q = $('#q').value.trim().toLowerCase();
   if (q && !(m.name.toLowerCase().includes(q) || m.key === q || String(m.zone) === q || m.key.startsWith(q + '_'))) return false;
   switch ($('#show').value) {
+    case 'again': return redoneAfter(m);
     case 'autofail': return m.auto === 'review';
     case 'autopass': return m.auto === 'pass' || m.auto === 'aligned';
     case 'aligned': return !!(m.align && m.align.status === 'aligned');
@@ -344,6 +380,7 @@ function cards() {
     const n = marksOf(m.key).filter(k => !k.done).length;
     const b = st === 'approved' ? '<span class="badge approved">approved</span>'
       : st === 'changes' ? '<span class="badge changes">needs work</span>'
+      : redoneAfter(m) ? '<span class="badge look">redone: review</span>'
       : m.auto === 'pass' ? '<span class="badge auto">passed checks</span>'
       : m.auto === 'aligned' ? '<span class="badge auto">rescaled, passed</span>'
       : m.auto === 'review' ? '<span class="badge look">to review</span>'
@@ -362,6 +399,7 @@ function cards() {
   $('#sum').textContent = (auto
     ? `${MAPS.length} pictures, ${done} upscaled: ${ap} approved, ${ch} need work.` + auto + ` ${fails} of those still to look at.`
     : `${MAPS.length} maps, ${done} upscaled: ${ap} approved, ${ch} need work, ${done - ap - ch} to review.`) +
+    (MAPS.some(redoneAfter) ? ` ${MAPS.filter(redoneAfter).length} redone after you turned them down, to review.` : '') +
     (open ? ` ${open} open mark${open > 1 ? 's' : ''}.` : '') + (view.length < MAPS.length ? ` Listing ${view.length}.` : '');
   document.querySelectorAll('.card').forEach(c => c.onclick = () => pick(+c.dataset.i));
 }
@@ -392,6 +430,19 @@ function side() {
     (m.same && m.same.length ? ` · the same picture as ${m.same.join(', ')}` : '');
   $('#t-use').textContent = m.used ? 'A sheet UberMap draws.' : 'Not a sheet UberMap draws yet.';
   $('#t-file').textContent = (m.came ? `Showing ${m.came}: ` : '') + m.aipath;
+  const past = pastOf(m), tp = $('#t-past');
+  tp.hidden = !past.length;
+  tp.innerHTML = past.map(p => {
+    const v = p.verdict === 'changes' ? 'Turned down' : p.verdict === 'approved' ? 'Approved' : 'Noted';
+    const mk = (p.marks || []).map(k => {
+      const c = cellAt(k.x, k.y);
+      return (c ? `<a data-cell="${c}">${c}</a>` : 'margin') + (k.text ? `: ${esc(k.text)}` : '');
+    });
+    return `<div><span class="when">${v}${p.until ? ` (${esc(p.until)})` : ''}:</span> ` +
+      `${esc((p.on || '').split('/').pop())}${p.notes ? ` · “${esc(p.notes)}”` : ''}` +
+      `${mk.length ? ` · marks: ${mk.join('; ')}` : ''}</div>`;
+  }).join('');
+  tp.querySelectorAll('a[data-cell]').forEach(a => a.onclick = () => zoomTo(cellBox(a.dataset.cell)));
   const ti = $('#t-ins');
   ti.textContent = !m.inst ? '' : m.inst.stale
     ? `Installed in assets/zones ${m.inst.on}, but Grok's file has changed since: install it again.`
@@ -805,6 +856,7 @@ $('#q').oninput = $('#show').onchange = $('#sort').onchange = () => cards();
 const verdict = v => {
   const e = entry(M().key);
   e.verdict = e.verdict === v ? undefined : v;
+  if (e.verdict) e.on = upOf(M()); else delete e.on;
   save(); verdictButtons(); cards();
 };
 $('#v-ok').onclick = () => verdict('approved');
@@ -901,7 +953,11 @@ if (hm && MODES.includes(hm)) {
   mode = hm;
   document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === hm));
 }
-if (MAPS.some(m => m.auto)) { $('#show').value = 'autofail'; reorder(); }
+const refiled = archive();
+if (MAPS.some(redoneAfter)) { $('#show').value = 'again'; reorder(); }
+else if (MAPS.some(m => m.auto)) { $('#show').value = 'autofail'; reorder(); }
+if (refiled) $('#backed').textContent = `${refiled} verdict${refiled > 1 ? 's' : ''} on an earlier upscale filed under ` +
+  `"Turned down": those pictures show a redo now. Back up progress to keep a copy.`;
 const first = MAPS.findIndex(m => m.key === hk);
 pick(first >= 0 ? first : (view.length ? view[0] : Math.max(0, MAPS.findIndex(m => m.ai))));
 </script>

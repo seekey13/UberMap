@@ -4,13 +4,16 @@ UberMap - the automated first pass over the AI upscales.
     tools/upscale/.venv/Scripts/python -I tools/upscale/triage.py
         [KEY ...] [--src G:/test] [--ai G:/test/ai_2048]
         [--results C:/Users/dcich/MapUpscale/results] [--aligned DIR] [--out FILE]
-        [--jobs N] [--force]
+        [--rejected tools/upscale/rejected.json] [--jobs N] [--force]
 
 Goes through every distinct picture (dupes.json folds the game's copies of one
 picture into the key that stands for them), and for each:
 
   1. gathers its upscales: <ai>/<key>.png of every copy, and the Grok Bot's
-     <results>/<key>-*.png for every copy
+     <results>/<key>-*.png for every copy, less those the review turned down
+     (rejected.json, written by rejects.py: a file counts as turned down while
+     its size and time are the ones recorded) and, for a picture turned down,
+     any upscale older than the turn-down: it waits for a redo
   2. measures each one's grid (align.py) and, when the ruler's lines are off,
      writes the upscale rescaled into place to <aligned>/<file>.png
   3. measures what it then is (build_review.measure: the grid kept, the
@@ -26,7 +29,8 @@ and gives the picture a verdict:
             ruler lines are off and rescaling could not bring them within
             align.FIXED_TOL): look at it, and send it back to Grok if the
             measures are right
-  waiting   there is no upscale yet
+  waiting   there is no upscale yet, or every one was turned down (a redo
+            is due)
 
 Writes <out> (default tools/upscale/build/triage.json), read by
 build_review.py (the page then lists one row per picture, the image to judge
@@ -74,6 +78,31 @@ def candidates(keys, ai_dir, results_dir):
             if m and m.group(1) in out:
                 out[m.group(1)].append(p)
     return out
+
+
+def norm(path):
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def load_rejected(path):
+    """{picture: [rejection]} from rejects.py's file, or {} without one."""
+    p = Path(path)
+    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+
+
+def is_rejected(path, rejections):
+    """Whether to leave this upscale out of a picture the review turned down:
+    it is the file turned down, not since replaced (a new file written to the
+    same path is a new upscale), or it is older than the turn-down (the review
+    asked for a redo, not for the next best of what was there)."""
+    path = Path(path)
+    st = path.stat()
+    for r in rejections:
+        if norm(r['file']) == norm(path) and r.get('size') in (None, st.st_size) \
+                and r.get('mtime') in (None, int(st.st_mtime)):
+            return True
+    last = max((r.get('at') or 0 for r in rejections), default=0)
+    return st.st_mtime <= last
 
 
 def sig(*paths):
@@ -130,6 +159,8 @@ def main():
     ap.add_argument('--aligned', default=str(HERE / 'build' / 'aligned'), help='where aligned upscales go')
     ap.add_argument('--dupes', default=str(D.DEFAULT))
     ap.add_argument('--out', default=str(HERE / 'build' / 'triage.json'))
+    ap.add_argument('--rejected', default=str(HERE / 'rejected.json'),
+                    help="the upscales the review turned down (rejects.py); '' for none")
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--force', action='store_true', help='measure everything again')
     a = ap.parse_args()
@@ -160,6 +191,15 @@ def main():
         want = set(pictures)
 
     cands = candidates(keys, ai, a.results)
+    rejected = load_rejected(a.rejected) if a.rejected else {}
+    turned = {}                                 # picture -> its candidates turned down
+    for pic in pictures:
+        rj = rejected.get(pic, [])
+        for k in same[pic]:
+            keep = []
+            for f in cands[k]:
+                (turned.setdefault(pic, []) if rj and is_rejected(f, rj) else keep).append(f)
+            cands[k] = keep
     old = json.loads(out.read_text(encoding='utf-8')) if out.exists() else {}
     cache = {} if a.force else old.get('measured', {})
 
@@ -203,6 +243,9 @@ def main():
         cs = [measured[str(f)] for k in same[pic] for f in cands[k]
               if str(f) in measured and 'error' not in measured[str(f)]]
         rec = {'same': [k for k in same[pic] if k != pic]}
+        if rejected.get(pic):
+            rec['rejected'] = [{f: r.get(f) for f in ('file', 'on', 'notes', 'marks')}
+                               for r in rejected[pic]]
         if not cs:
             rec['verdict'] = 'waiting'
             pics[pic] = rec
@@ -218,7 +261,7 @@ def main():
         })
         pics[pic] = rec
 
-    keep_files = {str(f) for k in keys for f in cands[k]}
+    keep_files = {str(f) for k in keys for f in cands[k]} | {str(f) for fs in turned.values() for f in fs}
     report = {'time': time.strftime('%Y-%m-%d %H:%M'), 'version': VERSION,
               'src': str(src).replace('\\', '/'), 'ai': str(ai).replace('\\', '/'),
               'results': (a.results or '').replace('\\', '/'), 'aligned': str(aligned).replace('\\', '/'),
@@ -231,6 +274,9 @@ def main():
         counts[p['verdict']] = counts.get(p['verdict'], 0) + 1
     print(f"{len(pics)} pictures ({len(keys)} game maps): " +
           ', '.join(f'{counts.get(v, 0)} {v}' for v in ('pass', 'aligned', 'review', 'waiting')))
+    if turned:
+        n = sum(len(v) for v in turned.values())
+        print(f'  {n} upscale(s) of {len(turned)} picture(s) left out: the review turned them down')
     probs = {}
     for p in pics.values():
         if p['verdict'] == 'review':

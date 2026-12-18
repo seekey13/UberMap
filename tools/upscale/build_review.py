@@ -17,7 +17,13 @@ distinct picture rather than per game map: copies of one picture (dupes.json)
 fold into the key that stands for them, and the image shown is the upscale
 triage kept for it (rescaled into place when it needed it, perhaps a copy's or
 the Grok Bot's), with triage's measures and verdict.  The page then opens on
-the pictures that failed the automated checks.
+the pictures that failed the automated checks, or, when redos have come in for
+upscales the review turned down (rejected.json, which triage reads), on those.
+
+A verdict on the page holds for the upscale it was given on (the source file
+triage kept, before any rescaling).  When a picture shows another upscale, the
+page files the old verdict, notes and marks under "Earlier upscales" and lists
+the picture to review again.
 
 "In UberMap" means a sheet the --baseline ref (main) ships art for: read from
 git rather than assets/zones, which gains upscales UberMap does not draw yet as
@@ -582,7 +588,8 @@ def main():
             nm += f' · map {mid}'
         row = {'key': k, 'zone': zid, 'map': mid, 'name': nm, 'used': k in used, 'sw': sw,
                'src': uri(sp), 'ai': uri(apath) if has_ai else '',
-               'aipath': str(apath).replace('\\', '/')}
+               'aipath': str(apath).replace('\\', '/'),
+               'upfile': str(apath).replace('\\', '/') if has_ai else ''}
         if has_ai:
             with Image.open(apath) as im:
                 row['w'], row['h'] = im.size
@@ -593,6 +600,11 @@ def main():
         if tri is not None:
             row['auto'] = tri['verdict']
             row['same'] = tri.get('same', [])
+            row['upfile'] = tri['file'].replace('\\', '/') if has_ai else ''
+            if tri.get('rejected'):
+                row['rej'] = [{'file': r['file'].replace('\\', '/'), 'on': r.get('on') or '',
+                               'notes': r.get('notes') or '', 'marks': r.get('marks') or []}
+                              for r in tri['rejected']]
             row['used'] = any(x in used for x in [k] + row['same'])
             if has_ai:
                 al = tri['align']

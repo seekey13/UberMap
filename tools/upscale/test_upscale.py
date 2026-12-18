@@ -13,6 +13,11 @@ enlarged to 2048 and then damaged the ways Grok damages them:
   - stored twice, once with compression-like noise, beside a second floor that
     differs by one room: dupes.find_groups must pair the first two only
 
+and the review's turn-downs (rejects.py, triage.is_rejected): the upscale
+turned down and any older one are left out; a redo, or a new file written
+over the one turned down, is not.  The note to the Grok Bot names the
+reviewer's marks by cell.
+
 Prints each check and exits 1 if any fails.
 """
 
@@ -27,6 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as AL              # noqa: E402
 import build_review as B        # noqa: E402
 import dupes as D               # noqa: E402
+import rejects as RJ            # noqa: E402
+import triage as T              # noqa: E402
 
 FAILED = []
 
@@ -140,12 +147,38 @@ def test_dupes(tmp):
         check('dupes: a different floor stays apart', '10_2' not in g['same'])
 
 
+def test_rejects(tmp):
+    import os
+    old, other, redo = tmp / 'rj_old.png', tmp / 'rj_other.png', tmp / 'rj_redo.png'
+    for f in (old, other, redo):
+        f.write_bytes(b'x' * 10)
+    t0 = 1_800_000_000
+    os.utime(other, (t0 - 50, t0 - 50))
+    os.utime(old, (t0 - 100, t0 - 100))
+    os.utime(redo, (t0 + 100, t0 + 100))
+    st = old.stat()
+    rj = [{'file': str(old).replace('\\', '/'), 'size': st.st_size, 'mtime': int(st.st_mtime), 'at': t0}]
+    check('rejects: the upscale turned down is left out', T.is_rejected(old, rj))
+    check('rejects: an older upscale is left out', T.is_rejected(other, rj))
+    check('rejects: a redo counts', not T.is_rejected(redo, rj))
+    old.write_bytes(b'y' * 12)                                  # a new upscale written over the old file
+    os.utime(old, (t0 + 200, t0 + 200))
+    check('rejects: a new file at the same path counts', not T.is_rejected(old, rj))
+    n = RJ.note('missing arrows', [{'x': 134, 'y': 169, 'cat': 'missing', 'text': 'arrows'}],
+                {'tex_corr': 0.5, 'tex_energy': 0.6, 'tex_at': ['C-3'], 'problems': ['texture'], 'tone': 2},
+                {'before': 3.2, 'scale': [1.0, 1.003]})
+    check('rejects: note names the mark by cell', 'cell D-5 (x 134, y 169' in n, n[:120])
+    check('rejects: note gives the texture measure', 'texture matched the original at only 0.5' in n)
+    check('rejects: note leaves out a tone that is fine', 'delta E' not in n)
+
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
         test_align(tmp)
         test_texture(tmp)
         test_dupes(tmp)
+        test_rejects(tmp)
     print(f"\n{'all passed' if not FAILED else f'{len(FAILED)} failed: ' + ', '.join(FAILED)}")
     sys.exit(1 if FAILED else 0)
 

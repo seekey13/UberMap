@@ -17,7 +17,9 @@ triage.json (written by triage.py) when that has an image for the picture,
 which may be an aligned copy or a Grok Bot result outside --ai; otherwise from
 <ai>/<picture key>.png, or failing that the first group member that has one.
 Keys named on the command line or in feedback are installed whatever their
-triage verdict; --passed adds only the pictures triage passed or aligned.
+triage verdict; --passed adds only the pictures triage passed or aligned. A
+picture whose upscales the review turned down (rejected.json) and that has no
+redo yet is skipped: there is nothing to install for it.
 
 Each AI file (2048x2048 RGB PNG) is reduced to 256 colours and
 recompressed with oxipng exactly as the Remapster art was, then written to
@@ -301,6 +303,8 @@ def main():
         rec = (triage or {}).get(pic)
         if rec and rec.get('image'):
             return Path(rec['image'])
+        if rec and rec.get('rejected'):
+            return None                 # turned down in review (rejected.json): wait for its redo
         for k in dests:
             if (ai / (k + '.png')).exists():
                 return ai / (k + '.png')
@@ -310,6 +314,9 @@ def main():
     for pic in pics:
         dests = group(pic)[1]
         src = find_source(pic, dests)
+        if src is None:
+            skipped.append((pic, 'turned down in review, waiting for a redo'))
+            continue
         if not src.exists():
             skipped.append((pic, 'no AI file'))
             continue
