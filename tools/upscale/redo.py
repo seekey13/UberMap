@@ -1,27 +1,38 @@
-"""Redo badly upscaled UberMap zone maps with grok-imagine-image-2.0.
+"""Redo badly upscaled UberMap zone maps with grok-imagine-image-2.0, native 2048 only.
 
-Written by Grok for the pilot (as map_redo.py), then changed to run until the
-Grok usage runs out: each map is checked, installed and logged as soon as its
-candidates are in, a stop (401/403, or three maps in a row with no image) ends
-new work without losing what is done, and --resolution/--n skip the probe.
+Each map's game original (G:\\test\\<key>.png, 512 px, read only) is sent to xAI's
+image-edit API at resolution "2k".  Every returned picture must be natively 2048
+by 2048 or larger: a smaller one is refused (never enlarged), and so is one whose
+pixels show it was enlarged inside the API (native.high_band_db).  The first
+refusal in a run is a canary: the run stops before spending more credit.  HTTP
+401/403/402 (login, credit) and a 400/422 answer to the "2k" request also stop
+the run, as do three maps in a row with no image.  There is no lower-resolution
+fallback.
 
-    tools/upscale/.venv/Scripts/python.exe -I tools/upscale/redo.py \
-        --all --input lanczos --resolution 2k --n 1 --max-requests 3
+NOTHING is written under G:\\test (assert_safe_write refuses it, and a --out
+there is refused up front) or on R:\\.  Output goes to --out
+(default ~/MapUpscale/native_2k):
 
-Keys come from G:\test\redo_list.json, worst first; --all skips any key that
-already has a line in redo_log.jsonl, so it picks up where it stopped.
+    <out>/<key>-<YYYYMMDD>-<HHMMSS>-<mmm>.png   the best native candidate of a map
+    <out>/<same stem>.json                      sidecar for the review page
+    <out>/candidates/<key>-<stamp>_<variant>_<i>.png   every accepted candidate
+    <out>/redo_log.jsonl                        one line per map
 
-Reads G:\\test\\<key>.png (never modified) and may replace G:\\test\\ai_2048\\<key>.png
-when a checked candidate passes, or when it scores lower than the file already there.
-The previous ai_2048 file is copied to G:\\test\\ai_2048_v1\\<key>.png first, and an
-existing backup is never overwritten.
+The stem pattern is the Grok Bot's, so triage.py picks the files up; which
+upscale to use is decided later by triage.py and the human review.  redo.py
+publishes its best candidate (pass or fail) for every map that got at least
+one accepted candidate.
 
-    <venv>\\python.exe -I map_redo.py 102_0 238_2
-    <venv>\\python.exe -I map_redo.py --all
-    <venv>\\python.exe -I map_redo.py --input lanczos --all
+The work list is --queue (default tools/upscale/build/native_queue.json), a JSON
+list in priority order of {"key": "4_2", "note": "...", "problems": [...]}.  A
+non-empty note is appended to the base prompt; otherwise the prompt is built
+from problems.  --all takes every queue entry with no published line in
+<out>/redo_log.jsonl, so a rerun picks up where it stopped; keys on the command
+line use their queue entry if there is one.
+
+    tools/upscale/.venv/Scripts/python -I tools/upscale/redo.py --all --input lanczos --limit 20
 
 --input both (the default) tries the 512 original and a 2048 LANCZOS enlarge.
-A later full run should pass the variant the pilot found better.
 """
 
 import base64
@@ -42,24 +53,28 @@ from pathlib import Path
 
 from PIL import Image
 
-ROOT = Path(r"G:\test")
-OUT = ROOT / "ai_2048"
-BACKUP = ROOT / "ai_2048_v1"
-CAND = ROOT / "redo_candidates"
-REDO = ROOT / "redo_list.json"
-LOG = OUT / "redo_log.jsonl"
-AUTH = Path.home() / ".grok" / "auth.json"     # the Grok CLI login; read when run, never stored
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import native as NV  # noqa: E402
+
+ROOT = Path(r"G:\test")                         # the game originals: read only
+PROTECTED = Path(r"G:\test")                    # never written, whatever ROOT is
+DEFAULT_OUT = Path.home() / "MapUpscale" / "native_2k"
+DEFAULT_QUEUE = HERE / "build" / "native_queue.json"
+OUT = DEFAULT_OUT                               # set from --out in main()
+AUTH = Path.home() / ".grok" / "auth.json"     # the Grok CLI login; read when run, never stored
 PY = HERE / ".venv" / "Scripts" / "python.exe"
 CHECK = HERE / "check.py"
 API = "https://api.x.ai/v1/images/edits"
 MODEL = "grok-imagine-image-2.0"
+RESOLUTION = "2k"
+SIZE = 2048
 WORKERS = 3
 MAX_REQUESTS = 3
-PROBE_KEY = "102_0"
 
 BASE_PROMPT = (
     "Upscale this exact map into a crisp, high-resolution version of the same picture. "
+    "Render it natively at 2048 by 2048 pixels or larger; do not produce a smaller image. "
     "It is a hand-drawn fantasy parchment map and must stay identical in layout. "
     "Keep the exact framing and scale: do not zoom, crop, rotate or shift anything. "
     "The torn parchment edge and the ruler border (letters A to O along the top and bottom, "
@@ -92,9 +107,25 @@ class AuthError(RuntimeError):
     pass
 
 
+class NotNativeError(RuntimeError):
+    """A returned picture is not natively 2048 (too small, or enlarged inside the API)."""
+
+    def __init__(self, reason, size=None, db=None):
+        super().__init__(reason)
+        self.reason = reason
+        self.size = size
+        self.db = db
+
+
 def log(line: str):
     with print_lock:
         print(f"{datetime.now(timezone.utc).strftime('%H:%M:%S')} {line}", flush=True)
+
+
+def set_stop(reason: str):
+    if not stop_reason:
+        stop_reason.append(reason[:300])
+    stop.set()
 
 
 def load_key():
@@ -102,25 +133,98 @@ def load_key():
     return next(iter(data.values()))["key"]
 
 
-def load_redo():
-    rows = json.loads(REDO.read_text(encoding="utf-8"))
-    return {row["key"]: row for row in rows}
+# ---------------------------------------------------------------- safety
+
+def _under(path: Path, base: Path) -> bool:
+    a = Path(str(path).lower())
+    b = Path(str(base).lower())
+    return a == b or a.is_relative_to(b)
 
 
-def logged_keys():
-    if not LOG.exists():
+def is_protected(path) -> bool:
+    """Under G:\\test, or on R:\\ (checked both as given and fully resolved)."""
+    path = Path(path)
+    forms = [Path(os.path.abspath(path)), path.resolve()]
+    bases = [PROTECTED, PROTECTED.resolve()]
+    for form in forms:
+        if form.anchor.upper().startswith("R:"):
+            return True
+        if any(_under(form, base) for base in bases):
+            return True
+    return False
+
+
+def assert_safe_write(path: Path):
+    path = Path(path)
+    if is_protected(path):
+        raise RuntimeError(f"refusing to write under G:\\test or R:\\ ({path})")
+
+
+def ensure_dir(path: Path):
+    assert_safe_write(path)
+    path.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------- queue
+
+def load_queue(path: Path, required: bool = False):
+    path = Path(path)
+    if not path.exists():
+        if required:
+            raise SystemExit(f"queue file missing: {path}")
+        return []
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    queue, seen = [], set()
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not row.get("key") or row["key"] in seen:
+            continue
+        seen.add(row["key"])
+        queue.append({
+            "key": str(row["key"]),
+            "note": (row.get("note") or "").strip(),
+            "problems": list(row.get("problems") or []),
+        })
+    return queue
+
+
+def published_keys(out: Path):
+    """Keys with a line in <out>/redo_log.jsonl that has a published file."""
+    log_path = Path(out) / "redo_log.jsonl"
+    if not log_path.exists():
         return set()
     found = set()
-    for line in LOG.read_text(encoding="utf-8").splitlines():
+    for line in log_path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line:
             continue
         try:
-            found.add(json.loads(line)["key"])
-        except (json.JSONDecodeError, KeyError):
+            row = json.loads(line)
+            if row.get("published"):
+                found.add(row["key"])
+        except (json.JSONDecodeError, KeyError, AttributeError):
             continue
     return found
 
+
+def select_keys(keys, use_all, queue, out, limit=0):
+    """The maps to do, in order: [{"key", "note", "problems"}]."""
+    by_key = {entry["key"]: entry for entry in queue}
+    if use_all:
+        done = published_keys(out)
+        chosen = [entry for entry in queue if entry["key"] not in done]
+    else:
+        chosen, seen = [], set()
+        for key in keys:
+            if key in seen:
+                continue
+            seen.add(key)
+            chosen.append(by_key.get(key) or {"key": key, "note": "", "problems": []})
+    if limit and limit > 0:
+        chosen = chosen[:limit]
+    return chosen
+
+
+# ---------------------------------------------------------------- prompt
 
 def additions(problems):
     extra = []
@@ -137,36 +241,32 @@ def additions(problems):
     return extra
 
 
-def build_prompt(problems):
+def build_prompt(problems, note=""):
+    note = (note or "").strip()
+    if note:
+        return BASE_PROMPT + " " + note, []
     extra = additions(problems)
     if not extra:
         return BASE_PROMPT, extra
     return BASE_PROMPT + " " + " ".join(extra), extra
 
 
-def assert_safe_write(path: Path):
-    resolved = path.resolve()
-    anchor = resolved.anchor.upper()
-    if anchor.startswith("R:"):
-        raise RuntimeError(f"refusing to write under R:\\ ({resolved})")
-    if resolved.parent == ROOT.resolve():
-        raise RuntimeError(f"refusing to write an original map ({resolved})")
-
+# ---------------------------------------------------------------- API
 
 def image_bytes(key: str, variant: str) -> bytes:
     src = ROOT / f"{key}.png"
     if variant == "orig":
         return src.read_bytes()
     im = Image.open(src).convert("RGB")
-    im = im.resize((2048, 2048), Image.Resampling.LANCZOS)
+    im = im.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
     buf = BytesIO()
     im.save(buf, format="PNG", compress_level=6)
     return buf.getvalue()
 
 
 def post_edit(api_key: str, raw: bytes, prompt: str, resolution, n, label: str):
-    """POST one edit. Retries 429/5xx and network errors. 401/403 stop the run.
-    400/422 are returned to the caller so the probe can adjust parameters."""
+    """POST one edit. Retries 429/5xx and network errors. 401/402/403 stop the run.
+    400/422 are returned to the caller, which stops the run."""
     body = {
         "model": MODEL,
         "prompt": prompt,
@@ -200,8 +300,12 @@ def post_edit(api_key: str, raw: bytes, prompt: str, resolution, n, label: str):
                 return resp.status, resp.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             err = exc.read().decode("utf-8", "replace")[:400]
+            if exc.code == 402:
+                reason = "out of Grok API credit (HTTP 402)"
+                set_stop(reason)
+                raise AuthError(reason) from exc
             if exc.code in (401, 403):
-                stop.set()
+                set_stop(f"auth {exc.code} {err}")
                 raise AuthError(f"auth {exc.code} {err}") from exc
             if exc.code in (400, 422):
                 return exc.code, err
@@ -243,21 +347,34 @@ def blobs_from_response(status: int, text: str):
     return blobs
 
 
-def save_2048(blob: bytes, dest: Path):
+def save_native(blob: bytes, dest: Path):
+    """Save a returned picture as a 2048 RGB PNG, only if it is natively 2048.
+    Smaller than 2048 on either side: NotNativeError, nothing saved.  Larger:
+    shrunk with LANCZOS.  Enlarged inside the API: NotNativeError, file removed.
+    Returns ([w, h] as returned, high_band_db)."""
+    dest = Path(dest)
     assert_safe_write(dest)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    im = Image.open(BytesIO(blob)).convert("RGB")
+    im = Image.open(BytesIO(blob))
     native = [im.size[0], im.size[1]]
-    if im.size != (2048, 2048):
-        im = im.resize((2048, 2048), Image.Resampling.LANCZOS)
+    if native[0] < SIZE or native[1] < SIZE:
+        raise NotNativeError(f"{native[0]}x{native[1]}", size=native)
+    im = im.convert("RGB")
+    if im.size != (SIZE, SIZE):
+        im = im.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+    dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.{os.getpid()}.part")
     im.save(tmp, format="PNG", compress_level=6)
     with Image.open(tmp) as check:
-        if check.size != (2048, 2048) or check.mode != "RGB":
+        if check.size != (SIZE, SIZE) or check.mode != "RGB":
+            bad = f"{check.size} {check.mode}"
             tmp.unlink(missing_ok=True)
-            raise RuntimeError(f"bad output {check.size} {check.mode}")
+            raise RuntimeError(f"bad output {bad}")
     os.replace(tmp, dest)
-    return native
+    db = NV.high_band_db(dest)
+    if not NV.is_native(db):
+        dest.unlink(missing_ok=True)
+        raise NotNativeError(f"enlarged: high band {db} dB", size=native, db=db)
+    return native, db
 
 
 def run_checker(game: Path, candidate: Path, regrid_out: Path | None = None):
@@ -290,7 +407,7 @@ def run_checker(game: Path, candidate: Path, regrid_out: Path | None = None):
     return payload
 
 
-def candidate_record(path: Path, variant: str, index: int, native, measure: dict):
+def candidate_record(path: Path, variant: str, index: int, native, db, measure: dict):
     return {
         "file": str(path),
         "variant": variant,
@@ -299,6 +416,7 @@ def candidate_record(path: Path, variant: str, index: int, native, measure: dict
         "problems": list(measure.get("problems") or []),
         "score": measure.get("score"),
         "native": native,
+        "high_band_db": db,
         "geo_err": measure.get("geo_err"),
         "grid": measure.get("grid"),
     }
@@ -323,99 +441,62 @@ def pick_best(cands):
     return min(cands, key=rank_key)
 
 
-def mentions_n(body: str) -> bool:
-    low = body.lower()
-    return any(token in low for token in ('"n"', "'n'", "parameter n", "field n", "property n"))
+def make_stamp():
+    now = datetime.now()
+    return now.strftime("%Y%m%d-%H%M%S-") + f"{now.microsecond // 1000:03d}"
 
 
-def mentions_resolution(body: str) -> bool:
-    low = body.lower()
-    return "resolution" in low or "2k" in low or "1.5k" in low
+def canary(exc: NotNativeError):
+    set_stop(
+        f"API returned {exc.reason}, not native {SIZE}: stopping before spending more credit"
+    )
 
 
-def probe(api_key: str, prompt: str):
-    """Confirm resolution 2k and n=2 on 102_0. Fall back only on a clear rejection."""
-    resolution = "2k"
-    n = 2
-    raw = image_bytes(PROBE_KEY, "orig")
-    notes = []
-    for _ in range(6):
-        label = f"probe {PROBE_KEY} res={resolution or 'omit'} n={n}"
-        log(label)
-        status, text = post_edit(api_key, raw, prompt, resolution, n, label)
-        if status == 200:
-            blobs = blobs_from_response(status, text)
-            n_works = n > 1 and len(blobs) >= 2
-            if n > 1 and not n_works:
-                notes.append(f"n={n} accepted but returned {len(blobs)} image(s); later requests use n=1")
-                n = 1
-            return {
-                "resolution": resolution,
-                "n": n if n_works or n == 1 else 1,
-                "n_works": n_works,
-                "notes": notes,
-                "blobs": blobs,
-            }
-        if status in (400, 422):
-            changed = False
-            if n > 1 and mentions_n(text):
-                notes.append(f"n={n} rejected; falling back to n=1")
-                log(notes[-1])
-                n = 1
-                changed = True
-            if resolution and mentions_resolution(text):
-                nxt = {"2k": "1.5k", "1.5k": "1k", "1k": None}[resolution]
-                notes.append(f"resolution {resolution!r} rejected; trying {nxt!r}")
-                log(notes[-1] + f" ({text[:180]})")
-                resolution = nxt
-                changed = True
-            if changed:
-                continue
-        raise RuntimeError(f"probe failed http {status} {text[:300]}")
-    raise RuntimeError("probe exhausted parameter fallbacks")
-
-
-def generate_variant(api_key, key, variant, prompt, cfg, prior, requests_done):
-    cands = list(prior)
-    errors = []
-    index = max((c["i"] for c in cands), default=0)
+def generate_variant(api_key, key, variant, prompt, n, stamp):
+    cands, errors, refusals = [], [], []
+    requests_done = 0
+    index = 0
     game = ROOT / f"{key}.png"
     while requests_done < MAX_REQUESTS and not any(c["pass"] for c in cands):
         if stop.is_set():
             break
         requests_done += 1
         label = f"{key} {variant} req {requests_done}"
-        log(f"request {label} res={cfg['resolution'] or 'omit'} n={cfg['n']}")
+        log(f"request {label} res={RESOLUTION} n={n}")
         try:
             status, text = post_edit(
-                api_key, image_bytes(key, variant), prompt,
-                cfg["resolution"], cfg["n"], label,
+                api_key, image_bytes(key, variant), prompt, RESOLUTION, n, label,
             )
             if status in (400, 422):
                 errors.append(f"req {requests_done} http {status} {text[:240]}")
                 log(f"FAIL {label} http {status} {text[:180]}")
+                set_stop(f"API rejected resolution {RESOLUTION!r} (http {status}): {text[:200]}")
                 break
             blobs = blobs_from_response(status, text)
         except AuthError as exc:
             errors.append(f"req {requests_done} stopped: {exc}")
-            if not stop_reason:
-                stop_reason.append(str(exc)[:200])
-            stop.set()
+            set_stop(str(exc)[:200])
             break
         except Exception as exc:
             errors.append(f"req {requests_done} {exc}")
             log(f"FAIL {label} {exc}")
             continue
-        if cfg["n"] > 1 and len(blobs) < 2:
-            log(f"note {label} asked n={cfg['n']} got {len(blobs)}")
         passed = False
+        refused = False
         for blob in blobs:
             index += 1
-            dest = CAND / f"{key}_{variant}_{index}.png"
+            dest = OUT / "candidates" / f"{key}-{stamp}_{variant}_{index}.png"
             try:
-                native = save_2048(blob, dest)
+                native, db = save_native(blob, dest)
                 measure = run_checker(game, dest)
-                rec = candidate_record(dest, variant, index, native, measure)
+                rec = candidate_record(dest, variant, index, native, db, measure)
+            except NotNativeError as exc:
+                refusals.append(f"candidate {index} {exc.reason}")
+                errors.append(f"candidate {index} refused: {exc.reason}")
+                log(f"REFUSED {label} candidate {index}: {exc.reason}")
+                canary(exc)
+                refused = True
+                break
             except AuthError:
                 raise
             except Exception as exc:
@@ -426,39 +507,27 @@ def generate_variant(api_key, key, variant, prompt, cfg, prior, requests_done):
             log(
                 f"candidate {key} {variant} {index} pass={rec['pass']} "
                 f"score={rec['score']} problems={','.join(rec['problems']) or '-'} "
-                f"native={native[0]}x{native[1]} geo={rec['geo_err']}"
+                f"native={native[0]}x{native[1]} db={db} geo={rec['geo_err']}"
             )
             if rec["pass"]:
                 passed = True
-        if passed:
+        if refused or passed:
             break
-    return cands, errors
+    return cands, errors, refusals, requests_done
 
 
-def generate_map(api_key, key, problems, cfg, variants, prior_orig):
-    prompt, extra = build_prompt(problems)
+def generate_map(api_key, key, problems, note, n, variants, stamp):
+    prompt, extra = build_prompt(problems, note)
     by_variant = {}
     for variant in variants:
-        prior = prior_orig if variant == "orig" else []
-        done = 1 if prior else 0
-        cands, errors = generate_variant(
-            api_key, key, variant, prompt, cfg, prior, done,
+        cands, errors, refusals, requests = generate_variant(
+            api_key, key, variant, prompt, n, stamp,
         )
-        by_variant[variant] = {"candidates": cands, "errors": errors}
-    return {"key": key, "additions": extra, "by_variant": by_variant}
-
-
-def check_current(key: str):
-    game = ROOT / f"{key}.png"
-    current = OUT / f"{key}.png"
-    if not current.exists():
-        return None
-    measure = run_checker(game, current)
-    return {
-        "pass": bool(measure.get("pass")),
-        "score": measure.get("score"),
-        "problems": list(measure.get("problems") or []),
-    }
+        by_variant[variant] = {
+            "candidates": cands, "errors": errors,
+            "refusals": refusals, "requests": requests,
+        }
+    return {"key": key, "additions": extra, "note": note, "stamp": stamp, "by_variant": by_variant}
 
 
 def maybe_regrid(key: str, chosen: dict):
@@ -480,10 +549,11 @@ def maybe_regrid(key: str, chosen: dict):
     if not dest.exists():
         return chosen, False
     with Image.open(dest) as im:
-        if im.size != (2048, 2048) or im.mode != "RGB":
+        if im.size != (SIZE, SIZE) or im.mode != "RGB":
             log(f"regrid {key} bad file {im.size} {im.mode}")
             return chosen, False
-    rec = candidate_record(dest, chosen["variant"], chosen["i"], chosen["native"], measure)
+    rec = candidate_record(dest, chosen["variant"], chosen["i"], chosen["native"],
+                           chosen.get("high_band_db"), measure)
     log(
         f"regrid {key} pass={rec['pass']} score={rec['score']} "
         f"problems={','.join(rec['problems']) or '-'}"
@@ -493,81 +563,82 @@ def maybe_regrid(key: str, chosen: dict):
     return chosen, False
 
 
-def install(key: str, chosen: dict):
-    dest = OUT / f"{key}.png"
-    assert_safe_write(dest)
-    current = dest if dest.exists() else None
-    if current is not None:
-        backup = BACKUP / f"{key}.png"
-        assert_safe_write(backup)
-        BACKUP.mkdir(parents=True, exist_ok=True)
-        if not backup.exists():
-            shutil.copy2(current, backup)
-            log(f"backup {key} -> {backup}")
-        else:
-            log(f"backup {key} already exists; left it")
-    data = Path(chosen["file"]).read_bytes()
-    tmp = dest.with_name(f".{dest.name}.{os.getpid()}.part")
+def write_atomic(path: Path, data: bytes):
+    assert_safe_write(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.part")
     tmp.write_bytes(data)
-    with Image.open(tmp) as im:
-        if im.size != (2048, 2048) or im.mode != "RGB":
-            tmp.unlink(missing_ok=True)
-            raise RuntimeError(f"refusing to install {im.size} {im.mode}")
-    os.replace(tmp, dest)
+    os.replace(tmp, path)
+
+
+def publish(key: str, stamp: str, chosen: dict, attempts: int, notes):
+    """Copy the chosen candidate to <out>/<key>-<stamp>.png, then write its sidecar."""
+    stem = f"{key}-{stamp}"
+    png = OUT / f"{stem}.png"
+    src = Path(chosen["file"])
+    with Image.open(src) as im:
+        if im.size != (SIZE, SIZE) or im.mode != "RGB":
+            raise RuntimeError(f"refusing to publish {im.size} {im.mode}")
+    write_atomic(png, src.read_bytes())
+    side = {
+        "job_id": stem,
+        "key": key,
+        "status": "pass" if chosen["pass"] else "fail",
+        "attempts": attempts,
+        "native_size": f"{chosen['native'][0]}x{chosen['native'][1]}",
+        "final_size": f"{SIZE}x{SIZE}",
+        "high_band_db": chosen.get("high_band_db"),
+        "source": "redo.py",
+        "model": MODEL,
+        "resolution": RESOLUTION,
+        "notes": [str(n)[:200] for n in notes],
+    }
+    write_atomic(OUT / f"{stem}.json",
+                 (json.dumps(side, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+    return png
 
 
 def append_log(obj: dict):
-    LOG.parent.mkdir(parents=True, exist_ok=True)
+    log_path = OUT / "redo_log.jsonl"
+    assert_safe_write(log_path)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     line = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
-    with LOG.open("a", encoding="utf-8") as fh:
+    with log_path.open("a", encoding="utf-8") as fh:
         fh.write(line)
         fh.flush()
         os.fsync(fh.fileno())
 
 
-def decide_and_log(result, cfg):
+def decide_and_log(result):
     key = result["key"]
-    flat = []
+    flat, errors, refusals, attempts = [], [], [], 0
     for variant in ("orig", "lanczos"):
         block = result["by_variant"].get(variant)
         if block:
             flat.extend(block["candidates"])
+            errors.extend(f"{variant}: {e}" for e in block["errors"])
+            refusals.extend(f"{variant}: {r}" for r in block["refusals"])
+            attempts += block["requests"]
     chosen = pick_best(flat)
     chosen, regridded = maybe_regrid(key, chosen)
-    old = check_current(key)
-    old_score = None if old is None else old["score"]
-    old_pass = False if old is None else old["pass"]
-    replaced = False
+    published = None
     if chosen is not None:
-        better = chosen["pass"] or old_score is None or (
-            chosen["score"] is not None and chosen["score"] < old_score
+        notes = list(chosen["problems"]) + refusals + [e for e in errors if e not in refusals]
+        published = publish(key, result["stamp"], chosen, attempts, notes)
+        log(
+            f"published {key} {published.name} variant={chosen['variant']} "
+            f"score={chosen['score']} pass={chosen['pass']} regrid={regridded}"
         )
-        if better:
-            install(key, chosen)
-            replaced = True
-            log(
-                f"replaced {key} variant={chosen['variant']} "
-                f"old={old_score} new={chosen['score']} pass={chosen['pass']} "
-                f"regrid={regridded}"
-            )
-        else:
-            log(
-                f"kept {key} candidate {chosen['score']} "
-                f"not better than current {old_score}"
-            )
-    else:
-        log(f"kept {key} no candidate")
-    errors = []
-    for variant, block in result["by_variant"].items():
-        for err in block["errors"]:
-            errors.append(f"{variant}: {err}")
     row = {
         "key": key,
         "variant": None if chosen is None else chosen["variant"],
         "prompt_additions": result["additions"],
-        "resolution": cfg["resolution"],
-        "n": cfg["n"],
+        "note": result["note"],
+        "resolution": RESOLUTION,
+        "n": result.get("n"),
+        "attempts": attempts,
         "native_sizes": [c["native"] for c in flat],
+        "native_dbs": [c.get("high_band_db") for c in flat],
         "candidates": [
             {
                 "file": c["file"],
@@ -577,17 +648,18 @@ def decide_and_log(result, cfg):
                 "problems": c["problems"],
                 "score": c["score"],
                 "native": c["native"],
+                "high_band_db": c.get("high_band_db"),
                 "geo_err": c.get("geo_err"),
                 "grid": c.get("grid"),
             }
             for c in flat
         ],
         "chosen": None if chosen is None else chosen["file"],
+        "published": None if published is None else str(published),
+        "pass": None if chosen is None else chosen["pass"],
         "regridded": regridded,
-        "replaced": replaced,
-        "old_score": old_score,
         "new_score": None if chosen is None else chosen["score"],
-        "final_pass": chosen["pass"] if replaced and chosen is not None else old_pass,
+        "refusals": refusals,
     }
     if errors:
         row["errors"] = errors
@@ -629,32 +701,28 @@ def winning_variant(summary):
     return min(present, key=key)
 
 
-def preflight(keys, redo):
+def preflight(keys, out):
+    if is_protected(out):
+        raise SystemExit(f"--out must not be under G:\\test or R:\\: {out}")
     if not PY.exists():
         raise SystemExit(f"checker python missing: {PY}")
     if not CHECK.exists():
         raise SystemExit(f"checker missing: {CHECK}")
-    missing = [key for key in keys if key not in redo]
-    if missing:
-        raise SystemExit("keys not in redo_list.json: " + ", ".join(missing))
     absent = [key for key in keys if not (ROOT / f"{key}.png").exists()]
     if absent:
         raise SystemExit("originals missing: " + ", ".join(absent))
-    measure = run_checker(ROOT / f"{keys[0]}.png", OUT / f"{keys[0]}.png")
-    log(
-        f"preflight checker {keys[0]} pass={measure.get('pass')} "
-        f"score={measure.get('score')} problems={measure.get('problems')}"
-    )
 
 
 def parse_args(argv):
     import argparse
-    ap = argparse.ArgumentParser(description="Redo flagged AI upscales, worst first.")
+    ap = argparse.ArgumentParser(description="Redo flagged AI upscales at native 2048 only.")
     ap.add_argument("keys", nargs="*")
-    ap.add_argument("--all", action="store_true", help="every key in redo_list.json not yet in redo_log.jsonl")
+    ap.add_argument("--all", action="store_true", help="every queue entry with no published line in <out>/redo_log.jsonl")
+    ap.add_argument("--queue", type=Path, default=DEFAULT_QUEUE, help="JSON list of {key, note, problems}, in priority order")
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="where results go (never under G:\\test)")
+    ap.add_argument("--limit", type=int, default=0, help="only the first N of the remaining keys")
     ap.add_argument("--input", default="both", choices=("orig", "lanczos", "both"))
-    ap.add_argument("--resolution", help="skip the probe and use this (e.g. 2k)")
-    ap.add_argument("--n", type=int, default=0, help="images per request, with --resolution (default 1)")
+    ap.add_argument("--n", type=int, default=1, help="images per request (default 1)")
     ap.add_argument("--max-requests", type=int, default=MAX_REQUESTS)
     ap.add_argument("--workers", type=int, default=WORKERS)
     a = ap.parse_args(argv)
@@ -665,13 +733,15 @@ def parse_args(argv):
     return a
 
 
-def work(api_key, key, problems, cfg, variants, prior_orig):
-    """One map, start to finish: generate, check, install if better, log.
-    A map left with no image at all (stopped first, or every request failed)
-    is not logged, so --all tries it again next time."""
+def work(api_key, entry, n, variants):
+    """One map, start to finish: generate, check, publish, log.
+    A map left with no accepted image (stopped first, refused, or every request
+    failed) is not logged, so --all tries it again next time."""
     if stop.is_set():
         return None
-    result = generate_map(api_key, key, problems, cfg, variants, prior_orig)
+    key = entry["key"]
+    result = generate_map(api_key, key, entry["problems"], entry["note"], n, variants, make_stamp())
+    result["n"] = n
     made = sum(len(b["candidates"]) for b in result["by_variant"].values())
     with decide_lock:
         if made == 0:
@@ -683,50 +753,34 @@ def work(api_key, key, problems, cfg, variants, prior_orig):
                     stop.set()
             return None
         empty_run[0] = 0
-        return decide_and_log(result, cfg)
+        return decide_and_log(result)
 
 
 def main(argv):
-    global MAX_REQUESTS
+    global MAX_REQUESTS, OUT
     a = parse_args(argv)
     MAX_REQUESTS = a.max_requests
-    redo = load_redo()
-    keys = a.keys
+    OUT = Path(a.out)
+    if is_protected(OUT):
+        raise SystemExit(f"--out must not be under G:\\test or R:\\: {OUT}")
+    queue = load_queue(a.queue, required=a.all)
+    entries = select_keys(a.keys, a.all, queue, OUT, a.limit)
     if a.all:
-        done = logged_keys()
-        keys = [key for key in redo if key not in done]
-        log(f"all remaining {len(keys)} already_logged {len(done)}")
-    if not keys:
+        log(f"all remaining {len(entries)} of queue {len(queue)} published {len(published_keys(OUT))}")
+    if not entries:
         log("DONE nothing to do")
         return
     variants = ["orig", "lanczos"] if a.input == "both" else [a.input]
-    preflight(keys, redo)
-    CAND.mkdir(parents=True, exist_ok=True)
+    preflight([e["key"] for e in entries], OUT)
+    ensure_dir(OUT / "candidates")
     api_key = load_key()
-    prior = []
-    if a.resolution:
-        cfg = {"resolution": a.resolution, "n": a.n or 1, "n_works": (a.n or 1) > 1}
-        log(f"no probe: resolution={cfg['resolution']} n={cfg['n']} max_requests={MAX_REQUESTS}")
-    else:
-        probe_prompt, _ = build_prompt(redo[PROBE_KEY]["problems"])
-        found = probe(api_key, probe_prompt)
-        cfg = {"resolution": found["resolution"], "n": 2 if found["n_works"] else 1, "n_works": found["n_works"]}
-        for i, blob in enumerate(found["blobs"], start=1):
-            dest = CAND / (f"{PROBE_KEY}_orig_{i}.png" if PROBE_KEY in keys else f"_probe_{PROBE_KEY}_{i}.png")
-            native = save_2048(blob, dest)
-            if PROBE_KEY in keys and "orig" in variants:
-                rec = candidate_record(dest, "orig", i, native, run_checker(ROOT / f"{PROBE_KEY}.png", dest))
-                prior.append(rec)
-        log(f"PROBE resolution={cfg['resolution']!r} n={cfg['n']}")
+    log(f"native 2048 only: resolution={RESOLUTION} n={a.n} max_requests={MAX_REQUESTS} out={OUT}")
 
     rows = []
     with ThreadPoolExecutor(max_workers=a.workers) as pool:
         futures = {}
-        for i, key in enumerate(keys):
-            futures[pool.submit(
-                work, api_key, key, redo[key]["problems"], cfg, variants,
-                prior if key == PROBE_KEY else [],
-            )] = key
+        for i, entry in enumerate(entries):
+            futures[pool.submit(work, api_key, entry, a.n, variants)] = entry["key"]
             if i < a.workers:
                 time.sleep(0.4)
         for fut in as_completed(futures):
@@ -739,11 +793,10 @@ def main(argv):
                 continue
             if row is not None:
                 rows.append(row)
-    replaced = sum(1 for row in rows if row["replaced"])
-    passed = sum(1 for row in rows if row["final_pass"])
-    left = len(keys) - len(rows)
+    passed = sum(1 for row in rows if row["pass"])
+    left = len(entries) - len(rows)
     why = f" STOPPED: {stop_reason[0]}" if stop_reason else ""
-    log(f"DONE maps={len(rows)} replaced={replaced} final_pass={passed} not_done={left}{why}")
+    log(f"DONE maps={len(rows)} pass={passed} not_done={left}{why}")
 
 
 if __name__ == "__main__":

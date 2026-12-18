@@ -1,0 +1,135 @@
+# Picking the upscale work back up: native 2048 only
+
+Written Friday 2026-12-18, when the Grok Bot and the Grok API credit both ran
+out until Saturday 2026-12-19. From here on, only **native 2048** upscales
+count. A picture made smaller and enlarged to 2048 is a stopgap, even if it
+was approved.
+
+Run everything from the addon's folder (`UberMap/`) with the upscale venv:
+`tools/upscale/.venv/Scripts/python -I tools/upscale/<script>.py`.
+`G:\test` is read only: nothing may write, rename or delete anything there.
+
+## Where it stopped
+
+- **Review:** every picture was reviewed once. 433 were approved and 154 were
+  turned down. `rejected.json` lists the turned-down pictures with the
+  reviewer's notes and marks. Verdicts live in the browser (Brave's
+  localStorage for the `file://` page). A copy from today is
+  `build/review_progress_2026-12-18.json`.
+- **Native 2048 so far:** 69 of the 433 upscaled pictures. The other 364 were
+  enlarged from smaller images. That includes every first Grok upscale and
+  every Grok Bot result.
+- **Grok Bot round 4 (the 154 turned-down pictures):** stopped after 52 sends.
+  46 came back, 4 passing and 42 failing the bot's own checks. All 46 were
+  made at 1024 and enlarged, so triage holds them back and the page doesn't
+  show them. 6 never came back (72_3, 72_6, 72_8, 72_9, 72_10, 72_11). If
+  they turn up later they'll be held back too. Don't resend them. The other
+  102 were never sent. The log is in `build/bot_round4/`.
+- **Look at 133_13, 138_4 and 175_3 first.** They were approved on an
+  enlarged upscale. Triage now picks a native 2048 one of the same picture,
+  from a copy, which passes the checks. An approval given before the page
+  recorded which upscale it was for can't tell the difference, so the page
+  may still show these as approved.
+
+## Why it happened, and what now stops it
+
+The bot was asked for 2048. Its request only carries a final size
+(`target_size: 2048`). Its image tool makes 1024 px JPEGs, so it enlarged
+them to 2048 with Lanczos. It reported `native_size: 1024x1024` in every
+result, but nothing acted on that. `redo.py` had the same hole: anything
+smaller than 2048 that the API returned was quietly enlarged, and its probe
+would fall back to 1.5k and then 1k.
+
+A prompt is only a request, so the checks are now in code, on the pixels:
+
+| Where | What it does |
+|---|---|
+| `native.py` | Measures fine detail: power at 0.30-0.45 cycles/px against 0.15-0.22, in dB. Native 2048 measured -8.8 to -11.6; enlarged measured -21 to -26. The threshold is -16. It doesn't rely on any report. |
+| `redo.py` | Refuses any image under 2048; never enlarges; refuses an image the API enlarged itself. The first refusal stops the run. HTTP 402 (no credit) stops it. No fallback resolution. Writes only to `~/MapUpscale/native_2k`. |
+| `bot_drive.mjs` | Sends one job first. Sends more only once that result is native 2048, by both the bot's `native_size` and `native.py`. Any later enlarged result stops new sends. Every note asks for native 2048, or an error, never an enlargement. |
+| `triage.py` | Measures every upscale. An enlarged redo of a turned-down picture is held back. Among upscales that pass, a native one wins. |
+| Review page | Badge "native 2K"; filters "Native 2K" and "Enlarged: needs a native 2K redo"; a Resolution row with the dB figure. |
+| `native_queue.py` | Lists every picture without a native 2048 upscale, in the order to redo them. |
+
+## Saturday, step by step
+
+1. **Rebuild the queue.** `build/` is not in git, so do this on any machine:
+
+       tools/upscale/.venv/Scripts/python -I tools/upscale/triage.py
+       tools/upscale/.venv/Scripts/python -I tools/upscale/native_queue.py
+
+   On 2026-12-18 the queue had 518 pictures: first the 154 turned down, with
+   the review's notes, then the 364 enlarged ones. Within each group, sheets
+   UberMap draws come first.
+
+2. **Try one map** to confirm the credit is back and the output is native:
+
+       tools/upscale/.venv/Scripts/python -I tools/upscale/redo.py --all --input lanczos --limit 1
+
+   You want a `published 4_1 ...` line and `native=2048x2048 db=` around -10.
+   `STOPPED: out of Grok API credit (HTTP 402)` means the credit isn't back
+   yet. `STOPPED: API returned ..., not native 2048` means the API stopped
+   giving 2K: don't continue.
+
+3. **Run batches.** Each run picks up where the last stopped (from
+   `~/MapUpscale/native_2k/redo_log.jsonl`) and stops itself when the credit
+   runs out:
+
+       tools/upscale/.venv/Scripts/python -I tools/upscale/redo.py --all --input lanczos --limit 40
+
+   Each map makes up to `--max-requests` requests (default 3), stopping at the
+   first that passes check.py. `--max-requests 1` covers more maps per credit.
+   A map that got no image is not logged, so the next run tries it again. A
+   published map is not retried by `--all`; to retry one, name its key.
+
+4. **Review.** After a batch, run `triage.py`, then `build_review.py`, then
+   open `build/review/index.html`.
+   - "Redone after you turned it down" lists the native redos of the 154.
+   - "Native 2K" lists every native picture.
+   - An approved picture whose native redo passes the checks comes back to
+     review, with the old verdict kept in its history.
+
+5. **After a review session.** Click "Back up progress", then:
+
+       tools/upscale/.venv/Scripts/python -I tools/upscale/rejects.py <backup.json>
+       tools/upscale/.venv/Scripts/python -I tools/upscale/triage.py
+       tools/upscale/.venv/Scripts/python -I tools/upscale/native_queue.py
+
+   and go back to step 3.
+
+6. **Install** approved pictures when you want them in the addon. Save the
+   page's feedback to a file and run `install.py --feedback FILE`, or name
+   the keys; its docstring has the details. It installs what triage picks
+   now, so review the reopened pictures first. It still installs approved
+   enlarged stopgaps; the page's "Enlarged" filter shows which those are.
+
+## Using the Grok Bot again
+
+Only once it can make native 2048. So far its image tool has made 1024 for
+every job. Change the bot's Cursor automation first. Have it generate with
+`grok-imagine-image-2.0` at `resolution: "2k"` (or anything that is natively
+2048 or larger). Have it return `status: "error"` with `native_too_small`
+instead of enlarging. Then:
+
+    node tools/upscale/bot_drive.mjs tools/upscale/build/native_queue.json tools/upscale/build/bot_native/log.jsonl
+
+It sends one job and waits for it before sending more. The bot's rules still
+apply: one map per request, several in flight, never resend a job that timed
+out (tell the user instead), and don't rebuild its MCP server (if it's
+missing, check `claude mcp list`).
+
+Use one route at a time. `redo.py` and the bot each skip only the keys in
+their own log, so running both at once would redo the same pictures. Run
+`triage.py` and `native_queue.py` before you switch, so the queue drops what
+is native now.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| Game maps, read only | `G:\test\<key>.png` |
+| First upscales and the earlier native 2K redos, read only | `G:\test\ai_2048\` |
+| redo.py's native 2K results, candidates and log | `~/MapUpscale/native_2k/` |
+| Grok Bot results | `~/MapUpscale/results/` |
+| Turned-down upscales (tracked) | `tools/upscale/rejected.json` |
+| Triage, queue, review page, round logs (not tracked) | `tools/upscale/build/` |

@@ -166,7 +166,8 @@
         <option value="autopass">Passed the automated checks</option>
         <option value="aligned">Rescaled into place</option>
         <option value="flag">Flagged problems</option>
-        <option value="redone">Redone at 2K</option>
+        <option value="native">Native 2K</option>
+        <option value="enlarged">Enlarged: needs a native 2K redo</option>
         <option value="used">In UberMap now</option>
         <option value="todo">To review</option>
         <option value="changes">Needs work</option>
@@ -295,6 +296,8 @@ const upOf = m => m.upfile || (m.ai ? m.aipath : '');
 // or, in a browser without them, what rejected.json recorded.
 const pastOf = m => ((store[m.key] || {}).past && store[m.key].past.length ? store[m.key].past
   : (m.rej || []).map(r => ({ verdict: 'changes', notes: r.notes, marks: r.marks, on: r.file, until: r.on })));
+// Native 2048, or a smaller picture enlarged (native.py's test, measured by triage.py).
+const isNative = m => !!m.ai && (m.nat !== undefined && m.nat !== null ? m.nat >= (BUILD.native_db ?? -16) : !!m.redone);
 const redoneAfter = m => !!m.ai && !stateOf(m) && pastOf(m).some(p => p.verdict === 'changes');
 // A verdict holds for the upscale it was given on (e.on).  When the picture shows
 // another, the verdict, notes and marks move to e.past and it is to review again.
@@ -327,7 +330,8 @@ function passes(m) {
     case 'autopass': return m.auto === 'pass' || m.auto === 'aligned';
     case 'aligned': return !!(m.align && m.align.status === 'aligned');
     case 'flag': return !!(m.m && m.m.problems && m.m.problems.length);
-    case 'redone': return !!m.redone;
+    case 'native': return isNative(m);
+    case 'enlarged': return !!m.ai && !isNative(m);
     case 'used': return !!m.used;
     case 'todo': return !!m.ai && !stateOf(m);
     case 'changes': return stateOf(m) === 'changes';
@@ -385,7 +389,7 @@ function cards() {
       : m.auto === 'aligned' ? '<span class="badge auto">rescaled, passed</span>'
       : m.auto === 'review' ? '<span class="badge look">to review</span>'
       : m.ai ? '<span class="badge">to review</span>' : '';
-    const use = (m.used ? ' · <span class="use">in UberMap</span>' : '') + (m.redone ? ' · <span class="ins">2K redo</span>' : '') +
+    const use = (m.used ? ' · <span class="use">in UberMap</span>' : '') + (isNative(m) ? ' · <span class="ins">native 2K</span>' : '') +
       (m.same && m.same.length ? ` · +${m.same.length} cop${m.same.length > 1 ? 'ies' : 'y'}` : '');
     const ins = m.inst ? ` · <span class="ins${m.inst.stale ? ' stale' : ''}">${m.inst.stale ? 'installed, older' : 'installed'}</span>` : '';
     return `<button class="card${i === cur ? ' on' : ''}${m.ai ? '' : ' wait'}" data-i="${i}">${b}<div class="nm">${esc(m.name)}</div>` +
@@ -400,6 +404,8 @@ function cards() {
     ? `${MAPS.length} pictures, ${done} upscaled: ${ap} approved, ${ch} need work.` + auto + ` ${fails} of those still to look at.`
     : `${MAPS.length} maps, ${done} upscaled: ${ap} approved, ${ch} need work, ${done - ap - ch} to review.`) +
     (MAPS.some(redoneAfter) ? ` ${MAPS.filter(redoneAfter).length} redone after you turned them down, to review.` : '') +
+    (MAPS.some(m => m.nat !== undefined) ? ` Native 2K: ${MAPS.filter(isNative).length} of ${done}.` : '') +
+    (MAPS.some(m => m.held) ? ` ${MAPS.filter(m => m.held).length} enlarged redo${MAPS.filter(m => m.held).length > 1 ? 's' : ''} held back.` : '') +
     (open ? ` ${open} open mark${open > 1 ? 's' : ''}.` : '') + (view.length < MAPS.length ? ` Listing ${view.length}.` : '');
   document.querySelectorAll('.card').forEach(c => c.onclick = () => pick(+c.dataset.i));
 }
@@ -453,6 +459,10 @@ function side() {
   if (m.ai) rows.push(['Upscale', `${m.w} × ${m.h} · ${(m.kb / 1024).toFixed(1)} MB`]);
   else rows.push(['Upscale', 'not yet']);
   rows.push(['Game map', `${m.sw} × ${m.sw}`]);
+  if (m.ai && m.nat !== undefined && m.nat !== null) rows.push(['Resolution', isNative(m)
+    ? `native 2048 (fine detail ${m.nat} dB)`
+    : `<span class="minor">enlarged from a smaller picture (fine detail ${m.nat} dB): needs a native 2K redo</span>`]);
+  if (m.held) rows.push(['Held back', `${m.held} enlarged redo${m.held > 1 ? 's' : ''} since you turned it down: only a native 2048 redo is put up for review`]);
   const PROB = { scaled: 'scaled or cropped: the frame has moved', grid: 'grid lost', drawing: 'drawing changed',
     moved: 'features moved', tone: 'colours drifted', border: 'ruler border damaged', paler: 'paper paler', redrawn: 'a few cells redrawn',
     texture: 'paper texture lost or repainted', patchy: 'paper texture lost in places',
@@ -460,7 +470,7 @@ function side() {
   const AUTO = { pass: 'passed', aligned: 'passed once rescaled into place', review: '<span class="prob">failed: look at it</span>',
     waiting: 'no upscale yet' };
   if (m.auto) rows.push(['Automated checks', AUTO[m.auto] + (m.others ? ` · best of ${m.others + 1} upscales` : '')]);
-  if (m.bot) rows.push(['Grok Bot\'s own check', (m.bot.status === 'pass' ? 'passed' : `<span class="minor">${esc(m.bot.status)}</span>`) +
+  if (m.bot) rows.push([m.bot.by === 'redo.py' ? 'redo.py\'s own check' : 'Grok Bot\'s own check', (m.bot.status === 'pass' ? 'passed' : `<span class="minor">${esc(m.bot.status)}</span>`) +
     (m.bot.attempts ? ` after ${m.bot.attempts} tr${m.bot.attempts > 1 ? 'ies' : 'y'}` : '') +
     (m.bot.status !== 'pass' && m.bot.note ? ` · ${esc(m.bot.note)}` : '')]);
   if (t && t.problems) {

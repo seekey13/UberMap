@@ -18,6 +18,11 @@ turned down and any older one are left out; a redo, or a new file written
 over the one turned down, is not.  The note to the Grok Bot names the
 reviewer's marks by cell.
 
+and native 2048 (native.py): paper drawn at 2048 passes, the same paper drawn
+at 1024 and enlarged does not; triage holds back an enlarged redo of a
+picture turned down, and ranks a native upscale over an enlarged one only
+among those that pass.
+
 Prints each check and exits 1 if any fails.
 """
 
@@ -32,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as AL              # noqa: E402
 import build_review as B        # noqa: E402
 import dupes as D               # noqa: E402
+import native as NV             # noqa: E402
 import rejects as RJ            # noqa: E402
 import triage as T              # noqa: E402
 
@@ -172,6 +178,48 @@ def test_rejects(tmp):
     check('rejects: note leaves out a tone that is fine', 'delta E' not in n)
 
 
+def paper(n, seed=3):
+    """Parchment drawn at n px: a fine grain a pixel or two across, and ink lines."""
+    rng = np.random.default_rng(seed)
+    grain = Image.fromarray(np.clip(128 + rng.normal(0, 40, (n, n)), 0, 255).astype(np.uint8))
+    g = np.asarray(grain.filter(ImageFilter.GaussianBlur(0.8)), dtype=np.float64)
+    img = np.stack([200 + (g - 128) * 0.4, 170 + (g - 128) * 0.4, 110 + (g - 128) * 0.3], -1)
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
+    d = ImageDraw.Draw(im)
+    for i in range(1, 15):
+        d.line([(i * n // 15, 0), (i * n // 15, n)], fill=(150, 120, 70), width=max(1, n // 1024))
+    return im
+
+
+def test_native(tmp):
+    native = paper(2048)
+    enlarged = paper(1024).resize((2048, 2048), Image.LANCZOS)
+    dn, de = NV.high_band_db(native), NV.high_band_db(enlarged)
+    check('native: paper drawn at 2048 is native', NV.is_native(dn), f'{dn} dB')
+    check('native: paper drawn at 1024 and enlarged is not', not NV.is_native(de), f'{de} dB')
+    big = paper(4096).resize((2048, 2048), Image.LANCZOS)
+    check('native: drawn larger and shrunk to 2048 is native', NV.is_native(NV.high_band_db(big)))
+    check('native: is_native gives a plain bool (JSON)', type(NV.is_native(dn)) is bool and type(dn) is float)
+
+    import os
+    f = tmp / 'nv_redo.png'
+    f.write_bytes(b'x')
+    t0 = 1_800_000_000
+    os.utime(f, (t0 + 100, t0 + 100))
+    rj = [{'file': 'old.png', 'at': t0}]
+    check('native: an enlarged redo of a turned-down picture is held back',
+          T.held_back({'file': str(f), 'native_db': -24.0}, rj))
+    check('native: a native redo is not held back', not T.held_back({'file': str(f), 'native_db': -10.0}, rj))
+    check('native: --allow-enlarged takes it', not T.held_back({'file': str(f), 'native_db': -24.0}, rj, True))
+    check('native: nothing is held back for a picture not turned down', not T.held_back({'file': str(f), 'native_db': -24.0}, []))
+
+    def cand(ok, db, score=1.0):
+        return {'pass': ok, 'native_db': db, 'm': {'score': score, 'tex_corr': 0.9}, 'align': {'status': 'ok'}}
+    pe, pn, fn = cand(True, -24.0, 0.5), cand(True, -10.0, 0.9), cand(False, -10.0, 0.1)
+    check('native: a native pass beats an enlarged pass', min([pe, pn], key=T.rank) is pn)
+    check('native: an enlarged pass beats a native fail', min([pe, fn], key=T.rank) is pe)
+
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -179,6 +227,7 @@ def main():
         test_texture(tmp)
         test_dupes(tmp)
         test_rejects(tmp)
+        test_native(tmp)
     print(f"\n{'all passed' if not FAILED else f'{len(FAILED)} failed: ' + ', '.join(FAILED)}")
     sys.exit(1 if FAILED else 0)
 

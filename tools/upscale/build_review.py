@@ -69,6 +69,7 @@ from PIL import Image, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as AL                              # noqa: E402  (where the ruler's lines lie)
+from native import NATIVE_DB                   # noqa: E402  (native 2048, or enlarged)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent                      # the addon's folder
@@ -610,21 +611,27 @@ def main():
                 al = tri['align']
                 row['align'] = {'status': al['status'], 'before': al['before'], 'after': al['after']}
                 f = Path(tri['file'])
-                came = ("the Grok Bot's redo, " + f.stem if f.parent.resolve() != ai_dir.resolve()
+                verdict = f.with_suffix('.json')        # the Grok Bot's (or redo.py's) own verdict on its redo
+                bv = None
+                if f.parent.resolve() != ai_dir.resolve() and verdict.exists():
+                    try:
+                        bv = json.loads(verdict.read_text(encoding='utf-8-sig'))
+                    except (OSError, ValueError):
+                        pass
+                by = 'redo.py' if (bv or {}).get('source') == 'redo.py' else 'the Grok Bot'
+                came = (f"{by}'s redo, " + f.stem if f.parent.resolve() != ai_dir.resolve()
                         else f"{tri['from']}'s upscale" if tri['from'] != k else 'its upscale')
                 row['came'] = came + (' (same picture)' if tri['from'] != k else '') + \
                     (', rescaled into place' if al['status'] == 'aligned' else '')
                 row['others'] = len(tri.get('others', []))
-                verdict = f.with_suffix('.json')        # the Grok Bot's own verdict on its redo
-                if f.parent.resolve() != ai_dir.resolve() and verdict.exists():
-                    try:
-                        bv = json.loads(verdict.read_text(encoding='utf-8-sig'))
-                        notes = bv.get('notes') or ''        # a list, or (sometimes) one string
-                        row['bot'] = {'status': bv.get('status', ''),
-                                      'attempts': bv.get('attempts') or bv.get('generations_used'),
-                                      'note': str(notes[0] if isinstance(notes, list) and notes else notes)[:400]}
-                    except (OSError, ValueError):
-                        pass
+                row['nat'] = tri.get('native_db')
+                if bv is not None:
+                    notes = bv.get('notes') or ''            # a list, or (sometimes) one string
+                    row['bot'] = {'status': bv.get('status', ''), 'by': 'redo.py' if by == 'redo.py' else 'bot',
+                                  'attempts': bv.get('attempts') or bv.get('generations_used'),
+                                  'note': str(notes[0] if isinstance(notes, list) and notes else notes)[:400]}
+            if tri.get('held'):
+                row['held'] = len(tri['held'])
         if k in installed:
             i = installed[k]
             same = has_ai and i.get('ai_bytes') == st.st_size and i.get('ai_mtime') == int(st.st_mtime)
@@ -637,7 +644,7 @@ def main():
 
     build = {'time': time.strftime('%Y-%m-%d %H:%M'), 'commit': git_commit(),
              'src': str(src_dir).replace('\\', '/'), 'ai': str(ai_dir).replace('\\', '/'),
-             'stamp': f'{int(time.time()):x}'}
+             'stamp': f'{int(time.time()):x}', 'native_db': NATIVE_DB}
     page = (HERE / 'review.html').read_text(encoding='utf-8')
     page = page.replace('/*MAPS*/[]', json.dumps(maps, separators=(',', ':')))
     page = page.replace('/*BUILD*/{}', json.dumps(build))
