@@ -483,6 +483,8 @@ def main():
             row['inst'] = {'on': i.get('installed', ''), 'stale': not same}
         if k in grok:
             row['g'] = grok[k]
+        if (ai_dir.parent / f'{ai_dir.name}_v1' / f'{k}.png').exists():
+            row['redone'] = True        # redo.py backed up the first upscale before replacing it
         maps.append(row)
 
     build = {'time': time.strftime('%Y-%m-%d %H:%M'), 'commit': git_commit(),

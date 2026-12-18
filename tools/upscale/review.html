@@ -156,6 +156,7 @@
       <select id="show" title="Which maps to list">
         <option value="all">All maps</option>
         <option value="flag">Flagged problems</option>
+        <option value="redone">Redone at 2K</option>
         <option value="used">In UberMap now</option>
         <option value="todo">To review</option>
         <option value="changes">Needs work</option>
@@ -275,6 +276,7 @@ function passes(m) {
   if (q && !(m.name.toLowerCase().includes(q) || m.key === q || String(m.zone) === q || m.key.startsWith(q + '_'))) return false;
   switch ($('#show').value) {
     case 'flag': return !!(m.m && m.m.problems && m.m.problems.length);
+    case 'redone': return !!m.redone;
     case 'used': return !!m.used;
     case 'todo': return !!m.ai && !stateOf(m);
     case 'changes': return stateOf(m) === 'changes';
@@ -326,7 +328,7 @@ function cards() {
     const n = marksOf(m.key).filter(k => !k.done).length;
     const b = st === 'approved' ? '<span class="badge approved">approved</span>'
       : st === 'changes' ? '<span class="badge changes">needs work</span>' : m.ai ? '<span class="badge">to review</span>' : '';
-    const use = m.used ? ' · <span class="use">in UberMap</span>' : '';
+    const use = (m.used ? ' · <span class="use">in UberMap</span>' : '') + (m.redone ? ' · <span class="ins">2K redo</span>' : '');
     const ins = m.inst ? ` · <span class="ins${m.inst.stale ? ' stale' : ''}">${m.inst.stale ? 'installed, older' : 'installed'}</span>` : '';
     return `<button class="card${i === cur ? ' on' : ''}${m.ai ? '' : ' wait'}" data-i="${i}">${b}<div class="nm">${esc(m.name)}</div>` +
       `<div class="meta">${m.key}${use}${ins} · ${metaLine(m)}` +
