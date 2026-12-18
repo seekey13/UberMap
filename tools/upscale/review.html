@@ -39,6 +39,8 @@
   .badge { float: right; font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--dim); }
   .badge.approved { color: var(--ok); border-color: var(--ok); }
   .badge.changes { color: var(--warn); border-color: var(--warn); }
+  .badge.auto { color: var(--ok); border-style: dashed; }
+  .badge.look { color: var(--mark); border-color: var(--mark); }
 
   .main { display: flex; flex-direction: column; min-width: 0; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -155,6 +157,9 @@
     <div class="row">
       <select id="show" title="Which maps to list">
         <option value="all">All maps</option>
+        <option value="autofail">Failed the automated checks</option>
+        <option value="autopass">Passed the automated checks</option>
+        <option value="aligned">Rescaled into place</option>
         <option value="flag">Flagged problems</option>
         <option value="redone">Redone at 2K</option>
         <option value="used">In UberMap now</option>
@@ -172,6 +177,7 @@
         <option value="worst">Most changed cell first</option>
         <option value="de">Most colour change first</option>
         <option value="shift">Most shifted first</option>
+        <option value="tex">Least paper texture kept first</option>
       </select>
     </div>
   </div>
@@ -281,6 +287,9 @@ function passes(m) {
   const q = $('#q').value.trim().toLowerCase();
   if (q && !(m.name.toLowerCase().includes(q) || m.key === q || String(m.zone) === q || m.key.startsWith(q + '_'))) return false;
   switch ($('#show').value) {
+    case 'autofail': return m.auto === 'review';
+    case 'autopass': return m.auto === 'pass' || m.auto === 'aligned';
+    case 'aligned': return !!(m.align && m.align.status === 'aligned');
     case 'flag': return !!(m.m && m.m.problems && m.m.problems.length);
     case 'redone': return !!m.redone;
     case 'used': return !!m.used;
@@ -300,6 +309,7 @@ function sortKey(m) {
     case 'worst': return t ? -t.worst : 1;
     case 'de': return t ? -t.de_mean : 1;
     case 'shift': return t ? -Math.max(t.shift, t.local) : 1;
+    case 'tex': return t && t.tex_corr !== undefined ? t.tex_corr : 2;
   }
   return 0;
 }
@@ -333,15 +343,26 @@ function cards() {
     const m = MAPS[i], st = stateOf(m);
     const n = marksOf(m.key).filter(k => !k.done).length;
     const b = st === 'approved' ? '<span class="badge approved">approved</span>'
-      : st === 'changes' ? '<span class="badge changes">needs work</span>' : m.ai ? '<span class="badge">to review</span>' : '';
-    const use = (m.used ? ' · <span class="use">in UberMap</span>' : '') + (m.redone ? ' · <span class="ins">2K redo</span>' : '');
+      : st === 'changes' ? '<span class="badge changes">needs work</span>'
+      : m.auto === 'pass' ? '<span class="badge auto">passed checks</span>'
+      : m.auto === 'aligned' ? '<span class="badge auto">rescaled, passed</span>'
+      : m.auto === 'review' ? '<span class="badge look">to review</span>'
+      : m.ai ? '<span class="badge">to review</span>' : '';
+    const use = (m.used ? ' · <span class="use">in UberMap</span>' : '') + (m.redone ? ' · <span class="ins">2K redo</span>' : '') +
+      (m.same && m.same.length ? ` · +${m.same.length} cop${m.same.length > 1 ? 'ies' : 'y'}` : '');
     const ins = m.inst ? ` · <span class="ins${m.inst.stale ? ' stale' : ''}">${m.inst.stale ? 'installed, older' : 'installed'}</span>` : '';
     return `<button class="card${i === cur ? ' on' : ''}${m.ai ? '' : ' wait'}" data-i="${i}">${b}<div class="nm">${esc(m.name)}</div>` +
       `<div class="meta">${m.key}${use}${ins} · ${metaLine(m)}` +
       `${n ? ` · <span class="mkc">${n} mark${n > 1 ? 's' : ''}</span>` : ''}</div></button>`;
   }).join('') || '<div class="empty" style="margin:6px">No map matches.</div>';
-  $('#sum').textContent = `${MAPS.length} maps, ${done} upscaled: ${ap} approved, ${ch} need work, ${done - ap - ch} to review` +
-    (open ? `; ${open} open mark${open > 1 ? 's' : ''}` : '') + (view.length < MAPS.length ? `. Listing ${view.length}.` : '.');
+  const auto = MAPS.some(m => m.auto)
+    ? ` Automated checks: ${MAPS.filter(m => m.auto === 'pass' || m.auto === 'aligned').length} passed ` +
+      `(${MAPS.filter(m => m.auto === 'aligned').length} once rescaled), ${MAPS.filter(m => m.auto === 'review').length} failed.` : '';
+  const fails = MAPS.filter(m => m.auto === 'review' && !stateOf(m)).length;
+  $('#sum').textContent = (auto
+    ? `${MAPS.length} pictures, ${done} upscaled: ${ap} approved, ${ch} need work.` + auto + ` ${fails} of those still to look at.`
+    : `${MAPS.length} maps, ${done} upscaled: ${ap} approved, ${ch} need work, ${done - ap - ch} to review.`) +
+    (open ? ` ${open} open mark${open > 1 ? 's' : ''}.` : '') + (view.length < MAPS.length ? ` Listing ${view.length}.` : '');
   document.querySelectorAll('.card').forEach(c => c.onclick = () => pick(+c.dataset.i));
 }
 
@@ -367,9 +388,10 @@ function verdictButtons() {
 function side() {
   const m = M(), t = m.m, g = m.g;
   $('#t-name').textContent = m.name;
-  $('#t-key').textContent = `map ${m.key} · zone ${m.zone}, map ${m.map}`;
+  $('#t-key').textContent = `map ${m.key} · zone ${m.zone}, map ${m.map}` +
+    (m.same && m.same.length ? ` · the same picture as ${m.same.join(', ')}` : '');
   $('#t-use').textContent = m.used ? 'A sheet UberMap draws.' : 'Not a sheet UberMap draws yet.';
-  $('#t-file').textContent = m.aipath;
+  $('#t-file').textContent = (m.came ? `Showing ${m.came}: ` : '') + m.aipath;
   const ti = $('#t-ins');
   ti.textContent = !m.inst ? '' : m.inst.stale
     ? `Installed in assets/zones ${m.inst.on}, but Grok's file has changed since: install it again.`
@@ -381,7 +403,12 @@ function side() {
   else rows.push(['Upscale', 'not yet']);
   rows.push(['Game map', `${m.sw} × ${m.sw}`]);
   const PROB = { scaled: 'scaled or cropped: the frame has moved', grid: 'grid lost', drawing: 'drawing changed',
-    moved: 'features moved', tone: 'colours drifted', border: 'ruler border damaged', paler: 'paper paler', redrawn: 'a few cells redrawn' };
+    moved: 'features moved', tone: 'colours drifted', border: 'ruler border damaged', paler: 'paper paler', redrawn: 'a few cells redrawn',
+    texture: 'paper texture lost or repainted', patchy: 'paper texture lost in places',
+    offgrid: 'ruler lines off, and rescaling could not fix it' };
+  const AUTO = { pass: 'passed', aligned: 'passed once rescaled into place', review: '<span class="prob">failed: look at it</span>',
+    waiting: 'no upscale yet' };
+  if (m.auto) rows.push(['Automated checks', AUTO[m.auto] + (m.others ? ` · best of ${m.others + 1} upscales` : '')]);
   if (t && t.problems) {
     const pr = t.problems.map(x => `<span class="prob">${PROB[x] || x}</span>`)
       .concat((t.minor || []).map(x => `<span class="minor">${PROB[x] || x}</span>`));
@@ -391,6 +418,13 @@ function side() {
       ['Drawing match, median', t.draw + (t.draw_bad.length ? ` · ${t.draw_bad.length} cell${t.draw_bad.length > 1 ? 's' : ''} off: ` +
         t.draw_bad.slice(0, 6).map(c => zl(c, c)).join(' ') : '')],
       ['Ruler border match', t.frame], ['Overall tone, ΔE', t.tone]);
+    if (t.tex_corr !== undefined)
+      rows.push(['Paper texture kept', `${t.tex_corr} match · ${t.tex_energy}× strength` +
+        (t.tex_at && t.tex_at.length ? ` · lost at ${t.tex_at.slice(0, 6).map(c => zl(c, c)).join(' ')}` : '')]);
+    const al = m.align;
+    if (al && al.before !== null && al.before !== undefined)
+      rows.push(['Ruler lines off, 2048 px', al.status === 'aligned' ? `${al.before} → ${al.after} (rescaled)` : `${al.before}`]);
+    else if (t.grid_err !== undefined && t.grid_err !== null) rows.push(['Ruler lines off, 2048 px', t.grid_err]);
   }
   if (t) {
     rows.push(['Colour change, mean ΔE', t.de_mean], ['… 95th percentile', t.de_p95],
@@ -867,8 +901,9 @@ if (hm && MODES.includes(hm)) {
   mode = hm;
   document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === hm));
 }
+if (MAPS.some(m => m.auto)) { $('#show').value = 'autofail'; reorder(); }
 const first = MAPS.findIndex(m => m.key === hk);
-pick(first >= 0 ? first : Math.max(0, MAPS.findIndex(m => m.ai)));
+pick(first >= 0 ? first : (view.length ? view[0] : Math.max(0, MAPS.findIndex(m => m.ai))));
 </script>
 </body>
 </html>

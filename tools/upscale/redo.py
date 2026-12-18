@@ -78,6 +78,7 @@ SENTENCE = {
     "frame": "The outer border must touch the same edges of the image as in the original; the drawing must not grow or shrink.",
     "place": "Every shape and word must stay in its exact position; compare closely with the original.",
     "tone": "Match the original's colours exactly; the paper must not become paler or yellower.",
+    "texture": "Keep the parchment's own texture: every stain, crease and patch of mottling exactly where the original has it; do not smooth the paper or paint a new grain over it.",
 }
 
 print_lock = threading.Lock()
@@ -131,6 +132,8 @@ def additions(problems):
         extra.append(SENTENCE["place"])
     if "tone" in problems:
         extra.append(SENTENCE["tone"])
+    if "texture" in problems:
+        extra.append(SENTENCE["texture"])
     return extra
 
 

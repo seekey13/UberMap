@@ -2,7 +2,7 @@
 UberMap - pass or fail one AI upscale against the game's map it was made from.
 
     tools/upscale/.venv/Scripts/python -I tools/upscale/check.py GAME.png UPSCALE.png
-        [--json] [--regrid OUT.png]
+        [--json] [--align OUT.png] [--regrid OUT.png]
 
 Measures UPSCALE against GAME with build_review.py's measures and prints the
 verdict: PASS, or FAIL with the problems found.  Exit code 0 on a pass, 1 on a
@@ -20,6 +20,16 @@ A pass means none of the major problems the review page flags:
   moved     a feature has moved more than 3 game px
   tone      the overall colour has drifted (delta E 12 or more)
   border    the A-O / 1-15 ruler border no longer matches
+  texture   the parchment was repainted: its mottling and creases are not the
+            game's (or are gone), measured on the plain paper once aligned
+
+Not a fail, as align.py puts it right without a redo:
+
+  offgrid   a ruler line lies more than 1.5 px (at 2048) from its place
+
+--align OUT.png runs align.py first: when the grid is off it writes the
+aligned upscale to OUT.png and measures that instead.  Without it an upscale
+that is off by more than 3 game px fails as scaled.
 
 --regrid OUT.png paints the game's own grid back onto the upscale wherever a
 length of ruler line is missing, each line as dark as it is in the game's map
@@ -39,6 +49,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_review as B        # noqa: E402  (the measures live there)
+import align as A               # noqa: E402
 
 
 def line_ratio(src, g, axis):
@@ -89,9 +100,18 @@ def main():
     ap.add_argument('game')
     ap.add_argument('upscale')
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--align', metavar='OUT.png', help='align the grid first, writing the result here')
     ap.add_argument('--regrid', metavar='OUT.png')
     a = ap.parse_args()
     try:
+        if a.align:
+            r = A.align(a.game, a.upscale, a.align)
+            if r['status'] == 'aligned':
+                if not a.json:
+                    print(f"aligned: worst line {r['before']['err']} -> {r['after']['err']} px -> {a.align}")
+                a.upscale = a.align
+            elif r['status'] != 'ok' and not a.json:
+                print(f"not aligned ({r['status']})")
         if a.regrid:
             n, why = regrid(a.game, a.upscale, a.regrid)
             if n is None:
@@ -111,7 +131,9 @@ def main():
     else:
         print(('PASS' if m['pass'] else 'FAIL: ' + ', '.join(m['problems'])) +
               f"  (grid {m['grid']:.0%}, frame off {m['geo_err']} px, drawing {m['draw']}, "
-              f"moved {m['local']} px, tone {m['tone']}, border {m['frame']}"
+              f"moved {m['local']} px, tone {m['tone']}, border {m['frame']}, "
+              f"texture {m['tex_corr']}/{m['tex_energy']}, lines off {m['grid_err']} px@2048"
+              + (f"; fix: {', '.join(m['fix'])}" if m['fix'] else '')
               + (f"; minor: {', '.join(m['minor'])}" if m['minor'] else '') + ')')
     sys.exit(0 if m['pass'] else 1)
 

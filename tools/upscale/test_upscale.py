@@ -1,0 +1,154 @@
+"""
+UberMap - tests for the upscale checks, on made-up maps (no game data needed).
+
+    tools/upscale/.venv/Scripts/python -I tools/upscale/test_upscale.py
+
+A fake game map (mottled paper, the ruler's grid, a few ink strokes) is
+enlarged to 2048 and then damaged the ways Grok damages them:
+
+  - stretched unevenly down one axis and shifted: align.py must find each
+    line's offset and rescale it back within align.FIXED_TOL
+  - its paper smoothed: build_review.texture_check must say the texture is
+    gone, while an undamaged copy keeps it
+  - stored twice, once with compression-like noise, beside a second floor that
+    differs by one room: dupes.find_groups must pair the first two only
+
+Prints each check and exits 1 if any fails.
+"""
+
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import align as AL              # noqa: E402
+import build_review as B        # noqa: E402
+import dupes as D               # noqa: E402
+
+FAILED = []
+
+
+def check(name, ok, detail=''):
+    print(('ok    ' if ok else 'FAIL  ') + name + (f'  ({detail})' if detail else ''))
+    if not ok:
+        FAILED.append(name)
+
+
+def fake_map(seed=1, room=None):
+    """A 512 px map: mottled parchment, the 16 + 16 ruler lines, some ink."""
+    rng = np.random.default_rng(seed)
+    base = np.array([217, 187, 121], dtype=np.float64)
+    mott = np.asarray(Image.fromarray((rng.random((64, 64)) * 255).astype(np.uint8))
+                      .resize((512, 512), Image.BICUBIC).filter(ImageFilter.GaussianBlur(6)), dtype=np.float64)
+    grain = rng.normal(0, 3, (512, 512))
+    img = base[None, None, :] * (0.8 + 0.4 * (mott[..., None] / 255)) + grain[..., None]
+    im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), 'RGB')
+    d = ImageDraw.Draw(im)
+    for g in AL.GRID:
+        d.line([(g, 16), (g, 496)], fill=(150, 120, 70), width=1)
+        d.line([(16, g), (496, g)], fill=(150, 120, 70), width=1)
+    d.rectangle([180, 200, 300, 260], outline=(90, 60, 30), width=3)
+    d.line([(200, 300), (340, 380)], fill=(90, 60, 30), width=3)
+    if room:
+        d.rectangle(room, outline=(90, 60, 30), width=3)
+    return im
+
+
+def stretch(im2048, sy, ty, bend):
+    """Resample so content at y lands at y*sy + ty + bend*sin(pi*y/2048):
+    a stretch, a shift and a gentle bow down the y axis."""
+    y = np.arange(2048, dtype=np.float64)
+    fwd = y * sy + ty + bend * np.sin(np.pi * y / 2048)
+    src = np.interp(y, fwd, y)          # each output row's source row: the forward map inverted
+    A = np.asarray(im2048, dtype=np.float64)
+    return Image.fromarray(np.clip(AL.resample_axis(A, src, 0) + 0.5, 0, 255).astype(np.uint8), 'RGB')
+
+
+def test_align(tmp):
+    game = fake_map()
+    gp = tmp / 'game.png'
+    game.save(gp)
+    big = game.resize((2048, 2048), Image.LANCZOS)
+    # centred so the frame stays inside the canvas: ~4 px off at the edges, plus a 3 px bow
+    bad = stretch(big, 1.004, -4.1, 3.0)
+    bp, op = tmp / 'bad.png', tmp / 'aligned.png'
+    bad.save(bp)
+
+    s, lines = AL.measure_grid(game.resize((2048, 2048), Image.BICUBIC), bad)
+    check('align: all lines found', s['measurable'] and len(lines['x']) == 16 and len(lines['y']) == 16,
+          f"{len(lines['x'])} across, {len(lines['y'])} down")
+    check('align: x untouched', max(abs(v) for v in s['axes']['x']['off']) < 0.6,
+          f"worst {max(abs(v) for v in s['axes']['x']['off']):.2f} px")
+    check('align: y found off', s['axes']['y']['scale'] > 1.002 and s['err'] > 3, f"err {s['err']} px")
+
+    r = AL.align(gp, bp, op)
+    check('align: status aligned', r['status'] == 'aligned', r['status'])
+    after = r['after']['err'] if r['after'] else None
+    check('align: within FIXED_TOL after', after is not None and after <= AL.FIXED_TOL, f'{r["before"]["err"]} -> {after} px')
+    check('align: wrote the image', op.exists())
+
+    r2 = AL.align(gp, op, tmp / 'again.png')
+    check('align: aligned image is ok', r2['status'] == 'ok', f"{r2['status']}, err {r2['before']['err']}")
+
+    # a clean enlargement must not be touched
+    cp = tmp / 'clean.png'
+    big.save(cp)
+    r3 = AL.align(gp, cp, tmp / 'clean_out.png')
+    check('align: clean upscale left alone', r3['status'] == 'ok' and not (tmp / 'clean_out.png').exists(),
+          f"err {r3['before']['err']} px")
+
+
+def test_texture(tmp):
+    game = fake_map(2)
+    alpha = np.ones((512, 512), bool)
+    kept = game.resize((2048, 2048), Image.LANCZOS).resize((512, 512), Image.BOX)
+    c, e, lost, _ = B.texture_check(game, kept, alpha)
+    check('texture: kept when kept', c >= B.TEX_CORR and e >= B.TEX_ENERGY, f'corr {c:.2f}, strength {e:.2f}')
+
+    # smooth the paper away but keep the ink and the grid: paint flat paper with new grain
+    rng = np.random.default_rng(9)
+    flat = np.array([222, 196, 140], dtype=np.float64)[None, None, :] + rng.normal(0, 3, (512, 512, 1))
+    flat = Image.fromarray(np.clip(flat, 0, 255).astype(np.uint8), 'RGB')
+    ink = np.asarray(game.convert('L'), dtype=np.float64) < 160
+    mix = np.where(ink[..., None], np.asarray(game), np.asarray(flat))
+    smooth = Image.fromarray(mix.astype(np.uint8), 'RGB')
+    c2, e2, lost2, at = B.texture_check(game, smooth, alpha)
+    check('texture: lost when repainted', c2 < B.TEX_CORR, f'corr {c2:.2f}, strength {e2:.2f}, {lost2:.0%} of blocks lost')
+
+
+def test_dupes(tmp):
+    src = tmp / 'maps'
+    src.mkdir()
+    a = fake_map(3)
+    a.save(src / '10_1.png')
+    a.save(src / '20_1.png')                                    # identical
+    noisy = np.asarray(a, dtype=np.int16).copy()
+    noisy[..., 2] += np.random.default_rng(4).integers(-6, 7, noisy.shape[:2])   # blue-channel noise, as DXT leaves
+    Image.fromarray(np.clip(noisy, 0, 255).astype(np.uint8), 'RGB').save(src / '30_1.png')
+    fake_map(3, room=[380, 100, 430, 150]).save(src / '10_2.png')  # another floor: one room more
+    fake_map(5).save(src / '40_0.png')                          # unrelated
+    groups = D.find_groups(src, frozenset({'20_1'}))
+    check('dupes: one group', len(groups) == 1, str(groups))
+    if groups:
+        g = groups[0]
+        check('dupes: keeps the key UberMap draws', g['keep'] == '20_1', g['keep'])
+        check('dupes: identical and recompressed copies together', sorted(g['same']) == ['10_1', '30_1'], str(g['same']))
+        check('dupes: recompressed copy named', g['recompressed'] == ['30_1'], str(g['recompressed']))
+        check('dupes: a different floor stays apart', '10_2' not in g['same'])
+
+
+def main():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        test_align(tmp)
+        test_texture(tmp)
+        test_dupes(tmp)
+    print(f"\n{'all passed' if not FAILED else f'{len(FAILED)} failed: ' + ', '.join(FAILED)}")
+    sys.exit(1 if FAILED else 0)
+
+
+if __name__ == '__main__':
+    main()

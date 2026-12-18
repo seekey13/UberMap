@@ -3,7 +3,7 @@ UberMap - the AI upscale review page.
 
     tools/upscale/.venv/Scripts/python -I tools/upscale/build_review.py
         [--src G:/test] [--ai G:/test/ai_2048] [--out tools/upscale/build/review]
-        [--jobs N]
+        [--triage tools/upscale/build/triage.json] [--jobs N]
 
 Pairs each of the game's maps in --src (<zone>_<map>.png, as tools/vector/dump.lua
 writes them) with its AI upscale in --ai, measures how far the upscale strays
@@ -11,6 +11,13 @@ from the game's map, and writes <out>/index.html from review.html.  The page
 loads the images where they lie, by file:// URL, so nothing is copied; run this
 again to pick up upscales that arrived since.  A map with no upscale yet is
 listed as waiting, and the page still tries to load one when it is opened.
+
+When triage.py has run (its --triage file exists), the page lists one row per
+distinct picture rather than per game map: copies of one picture (dupes.json)
+fold into the key that stands for them, and the image shown is the upscale
+triage kept for it (rescaled into place when it needed it, perhaps a copy's or
+the Grok Bot's), with triage's measures and verdict.  The page then opens on
+the pictures that failed the automated checks.
 
 "In UberMap" means a sheet the --baseline ref (main) ships art for: read from
 git rather than assets/zones, which gains upscales UberMap does not draw yet as
@@ -29,6 +36,12 @@ averaging, both lightly blurred so dither and block noise do not count):
                     phase correlation: what would slide the grid off the art
   local             the largest offset of any 128 px tile: a warp or a moved
                     feature that the whole-map figure averages away
+  grid_err          how far the worst of the ruler's lines lies from its place,
+                    in 2048 px (align.py finds each line; it can put them back)
+  tex_corr,         whether the parchment kept its own mottling and creases:
+  tex_energy        the correlation and strength of the paper's mid-scale
+                    texture against the game's, over the plain paper, once the
+                    upscale is aligned (in memory) so a shift does not count
 
 They are kept in <out>/metrics.json against each pair's size and time, so a
 rebuild only measures what changed.  Needs Pillow and NumPy.
@@ -47,6 +60,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import align as AL                              # noqa: E402  (where the ruler's lines lie)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent                      # the addon's folder
@@ -121,7 +137,7 @@ def cell_name(x, y, k):
     return None if c < 0 or r < 0 or c > 14 or r > 14 else f'{chr(65 + c)}-{r + 1}'
 
 
-MEASURES = 4                                 # bump when measure() changes, to measure everything again
+MEASURES = 5                                 # bump when measure() changes, to measure everything again
 GRID = [16 + 32 * i for i in range(16)]     # the ruler's lines, in 512-map px: 1 px wide
 
 
@@ -208,6 +224,61 @@ def drawing_check(gs, ga):
     return (float(np.median(cells)) if cells else 1.0), [n for _, n in sorted(bad)], frame
 
 
+TEX_BAND = (2.5, 8)     # gaussian sigmas, 512-map px: the scale of the paper's mottling and creases
+
+
+def texture_check(src, ai, alpha):
+    """Has the parchment kept its texture?  src, ai: the game map and the
+    upscale (aligned to it) as 512 px RGB images; alpha: the game map's opaque
+    part.  Grok tends to repaint the paper smooth and lay a fine grain over it,
+    so the test is not how much texture there is but whether it is the game's:
+    the mid-scale band (TEX_BAND) of each 64 px block of plain paper (no ink,
+    the ruler's lines left out) is correlated between the two, and its strength
+    compared.  Kept, the blocks correlate at about 0.95 with 1.1 times the
+    strength; repainted, under 0.85 with less.  Where too little of the map is
+    plain paper (a busy region map) the inked blocks count as well.  Returns
+    the median correlation and strength ratio, the share of blocks under 0.7
+    and those blocks' top-left cells (worst first)."""
+    def g(im, r):
+        return np.asarray(im.filter(ImageFilter.GaussianBlur(r)), dtype=np.float64)
+
+    sl, al = src.convert('L'), ai.convert('L')
+    s0 = np.asarray(sl, dtype=np.float64)
+    fine = np.clip(np.abs(s0 - g(sl, 2)) * 10, 0, 255).astype(np.uint8)
+    ink = g(Image.fromarray(fine), 3) > 40          # line work and lettering, a little widened
+    bs = g(sl, TEX_BAND[0]) - g(sl, TEX_BAND[1])
+    ba = g(al, TEX_BAND[0]) - g(al, TEX_BAND[1])
+    lines = np.ones_like(alpha)
+    for q in GRID:
+        lines[:, q - 2:q + 3] = False
+        lines[q - 2:q + 3, :] = False
+
+    def blocks(keep):
+        out = []
+        for r in range(7):
+            for c in range(7):
+                y0, x0 = 16 + 64 * r, 16 + 64 * c
+                m = keep[y0:y0 + 64, x0:x0 + 64]
+                if m.mean() < 0.4:
+                    continue
+                a, b = bs[y0:y0 + 64, x0:x0 + 64][m], ba[y0:y0 + 64, x0:x0 + 64][m]
+                a, b = a - a.mean(), b - b.mean()
+                d = math.sqrt(float((a * a).sum()) * float((b * b).sum()))
+                out.append((float((a * b).sum()) / d if d > 0 else 0.0,
+                            float(b.std()) / max(float(a.std()), 1e-6), f'{chr(65 + 2 * c)}-{2 * r + 1}'))
+        return out
+
+    got = blocks(alpha & lines & ~ink)
+    if len(got) < 6:
+        got = blocks(alpha & lines)
+    if not got:
+        return 1.0, 1.0, 0.0, []
+    cs = np.array([v[0] for v in got])
+    es = np.array([v[1] for v in got])
+    low = sorted((v for v in got if v[0] < 0.7), key=lambda v: v[0])
+    return float(np.median(cs)), float(np.median(es)), len(low) / len(got), [v[2] for v in low]
+
+
 def geometry(gs, ga):
     """Has the upscale been scaled or shifted?  gs, ga: grey at 1024.  The
     column and row profiles of fine detail (the ruler's lines and border
@@ -256,7 +327,15 @@ def problems(m):
         p.append(('tone', 1 + (m['tone'] - 8) / 4))
     if m['frame'] < 0.45:
         p.append(('border', 1 + (0.45 - m['frame']) * 4))
+    if m['tex_corr'] < TEX_CORR or m['tex_energy'] < TEX_ENERGY:
+        p.append(('texture', 2 + 6 * max(0, TEX_CORR - m['tex_corr']) + 4 * max(0, TEX_ENERGY - m['tex_energy'])
+                  + 2 * m['tex_lost']))
     return p
+
+
+# The parchment's texture: kept, an upscale's paper correlates at about 0.95
+# with 1.1 times the game's strength; under these it has been repainted.
+TEX_CORR, TEX_ENERGY = 0.88, 0.85
 
 
 def minor_problems(m):
@@ -265,7 +344,15 @@ def minor_problems(m):
         p.append('paler')
     if 4 <= len(m['draw_bad']) < 6 and m['draw'] >= 0.7:
         p.append('redrawn')
+    if 0 < m['tex_lost'] and 'texture' not in [n for n, _ in problems(m)]:
+        p.append('patchy')              # the paper kept its texture, but not everywhere
     return p
+
+
+def fixable(m):
+    """What align.py puts right without a redo: the ruler's lines more than
+    align.TOL px from their places (the drawing goes with them)."""
+    return ['offgrid'] if m['grid_err'] is not None and m['grid_err'] > AL.TOL else []
 
 
 def measure(src_path, ai_path):
@@ -330,6 +417,14 @@ def measure(src_path, ai_path):
     tone = np.sqrt(((lab(np.asarray(s512.filter(wide), dtype=np.float64))
                      - lab(np.asarray(a512.filter(wide), dtype=np.float64))) ** 2).sum(-1))[16:496, 16:496]
 
+    # where the ruler's lines lie; the paper's texture, compared once aligned
+    game_big, ai_big = AL.load(src_path, ai_path)
+    gsum, glines = AL.measure_grid(game_big, ai_big)
+    if gsum['measurable'] and gsum['err'] > AL.TOL:
+        ai_big = AL.warp(ai_big, glines)
+    alpha512 = (np.asarray(src.resize((512, 512), Image.NEAREST if W < 512 else Image.BOX))[..., 3] > 200)
+    tc, te, tl, tat = texture_check(s512, ai_big.resize((512, 512), Image.BOX), alpha512)
+
     f = 512 / W                                     # report offsets in 512-map px
     r2 = lambda v: round(float(v), 2)
     m = {
@@ -341,10 +436,15 @@ def measure(src_path, ai_path):
         'grid': r2(gk), 'grid_lost': glost, 'grid_off': r2(goff),
         'draw': r2(draw), 'draw_bad': bad, 'frame': r2(frame), 'tone': r2(tone.mean()),
         'geo': [round(v, 4) for v in geo], 'geo_err': r2(geo_err),
+        'grid_err': gsum['err'],
+        'grid_scale': [gsum['axes'][ax].get('scale') for ax in 'xy'],
+        'grid_bend': max((gsum['axes'][ax].get('bend') or 0) for ax in 'xy'),
+        'tex_corr': r2(tc), 'tex_energy': r2(te), 'tex_lost': r2(tl), 'tex_at': tat[:8],
     }
     p = problems(m)
     m['problems'] = [n for n, _ in p]
     m['minor'] = minor_problems(m)
+    m['fix'] = fixable(m)
     m['score'] = r2(sum(w for _, w in p) + 0.5 * len(m['minor']))
     return m
 
@@ -411,9 +511,15 @@ def main():
     ap.add_argument('--out', default=str(HERE / 'build' / 'review'))
     ap.add_argument('--baseline', default='main',
                     help="the git ref whose assets/zones lists the sheets UberMap draws (default main)")
+    ap.add_argument('--triage', default=str(HERE / 'build' / 'triage.json'),
+                    help="triage.py's verdicts: one row per picture, judged on the image triage kept")
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     a = ap.parse_args()
 
+    tri_p = Path(a.triage)
+    pics = json.loads(tri_p.read_text(encoding='utf-8'))['pictures'] if tri_p.exists() else None
+    if pics is None:
+        print(f'  (no {tri_p}: listing every game map, measured here)')
     src_dir, ai_dir, out = Path(a.src), Path(a.ai), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     names = zone_names()
@@ -436,8 +542,8 @@ def main():
     jobs, sig = [], {}
     for k in keys:
         sp, apath = src_dir / f'{k}.png', ai_dir / f'{k}.png'
-        if not apath.exists():
-            continue
+        if not apath.exists() or pics is not None:
+            continue                                # triage measured them
         st_s, st_a = sp.stat(), apath.stat()
         if time.time() - st_a.st_mtime < 5:          # still being written
             continue
@@ -459,9 +565,16 @@ def main():
 
     maps = []
     for k in keys:
+        if pics is not None and k not in pics:
+            continue                            # a copy of another picture: listed under it
         zid, mid = (int(v) for v in k.split('_'))
         sp, apath = src_dir / f'{k}.png', ai_dir / f'{k}.png'
         has_ai = apath.exists() and k in sig
+        tri = pics.get(k) if pics is not None else None
+        if tri is not None:
+            has_ai = bool(tri.get('image')) and Path(tri['image']).exists()
+            if has_ai:
+                apath = Path(tri['image'])
         with Image.open(sp) as im:
             sw = im.size[0]
         nm = names.get(zid, f'Zone {zid}')
@@ -476,7 +589,20 @@ def main():
             st = apath.stat()
             row['kb'] = round(st.st_size / 1024)
             row['aiv'] = int(st.st_mtime)
-            row['m'] = cache.get(k, {}).get('m')
+            row['m'] = cache.get(k, {}).get('m') if tri is None else tri.get('m')
+        if tri is not None:
+            row['auto'] = tri['verdict']
+            row['same'] = tri.get('same', [])
+            row['used'] = any(x in used for x in [k] + row['same'])
+            if has_ai:
+                al = tri['align']
+                row['align'] = {'status': al['status'], 'before': al['before'], 'after': al['after']}
+                f = Path(tri['file'])
+                came = ("the Grok Bot's redo, " + f.stem if f.parent.resolve() != ai_dir.resolve()
+                        else f"{tri['from']}'s upscale" if tri['from'] != k else 'its upscale')
+                row['came'] = came + (' (same picture)' if tri['from'] != k else '') + \
+                    (', rescaled into place' if al['status'] == 'aligned' else '')
+                row['others'] = len(tri.get('others', []))
         if k in installed:
             i = installed[k]
             same = has_ai and i.get('ai_bytes') == st.st_size and i.get('ai_mtime') == int(st.st_mtime)
@@ -496,7 +622,13 @@ def main():
     (out / 'index.html').write_text(page, encoding='utf-8')
 
     done = sum(1 for m in maps if m['ai'])
-    print(f'{len(maps)} maps, {done} upscaled, {len(maps) - done} waiting')
+    print(f"{len(maps)} {'pictures' if pics is not None else 'maps'}, {done} upscaled, {len(maps) - done} waiting")
+    if pics is not None:
+        n = {}
+        for m in maps:
+            n[m.get('auto')] = n.get(m.get('auto'), 0) + 1
+        print(f"  automated checks: {n.get('pass', 0)} pass, {n.get('aligned', 0)} pass once rescaled, "
+              f"{n.get('review', 0)} to review")
     print((out / 'index.html').resolve().as_uri())
 
 

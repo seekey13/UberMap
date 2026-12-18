@@ -3,29 +3,46 @@
 Usage (from the addon folder):
 
     tools/upscale/.venv/Scripts/python.exe -I tools/upscale/install.py \
-        [KEY ...] [--feedback FILE ...] [options]
+        [KEY ...] [--feedback FILE ...] [--passed] [options]
 
 KEY is a map key such as 103_0 (zone id, underscore, map number). Keys also
 come from review-page feedback files: any line starting "Approved (" is read as
 "Approved (3): 2_1 89_0 245_0".
 
-Each AI file (2048x2048 RGB PNG in --ai) is reduced to 256 colours and
+Groups and triage. The game stores some maps several times (dupes.json,
+written by dupes.py): a key given here stands for its whole picture, and the
+one upscale is installed to every member of the group. A picture is converted
+once and the same bytes are written to each file. The upscale comes from
+triage.json (written by triage.py) when that has an image for the picture,
+which may be an aligned copy or a Grok Bot result outside --ai; otherwise from
+<ai>/<picture key>.png, or failing that the first group member that has one.
+Keys named on the command line or in feedback are installed whatever their
+triage verdict; --passed adds only the pictures triage passed or aligned.
+
+Each AI file (2048x2048 RGB PNG) is reduced to 256 colours and
 recompressed with oxipng exactly as the Remapster art was, then written to
 <zones>/<key>.png, replacing a file of that name. Every install is recorded in
-the manifest (installed.json), and the "AI upscales" section of NOTICE.md
-(between <!-- ai-upscales:start --> and <!-- ai-upscales:end -->) is rewritten
-from it. An AI file whose size and mtime match the manifest is skipped unless
---force is given; a file touched in the last 5 seconds is skipped as unfinished.
+the manifest (installed.json: one entry per key, with the source used), and the
+"AI upscales" section of NOTICE.md (between <!-- ai-upscales:start --> and
+<!-- ai-upscales:end -->) is rewritten from it. A source whose size, mtime and
+path match the manifest is skipped unless --force is given; a file touched in
+the last 5 seconds is skipped as unfinished.
 
 Options:
   --feedback FILE   read approved keys from a saved review page (repeatable)
+  --passed          also install every picture triage passed or aligned
+  --triage FILE     triage.json (default <addon>/tools/upscale/build/triage.json;
+                    ignored if the default file is missing)
+  --no-triage       do not read triage.json
+  --dupes FILE      dupes.json (default tools/upscale/dupes.json)
   --ai DIR          AI upscales (default G:/test/ai_2048)
   --zones DIR       destination (default <addon>/assets/zones)
   --notice FILE     NOTICE file (default <zones>/NOTICE.md)
   --manifest FILE   manifest (default <addon>/tools/upscale/installed.json)
   --baseline REF    git ref holding the pre-AI art (default main)
-  --revert KEY ...  put back the baseline file for each KEY (or delete it if
-                    the baseline has none) and drop it from the manifest
+  --revert KEY ...  put back the baseline file for each KEY and every other
+                    member of its group (or delete it if the baseline has
+                    none) and drop it from the manifest
   --dry-run         say what would happen, write nothing
   --force           reinstall even if the manifest says it is current
   --jobs N          parallel conversions (default: CPU count - 1)
@@ -44,7 +61,11 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dupes as D  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent.parent
+TRIAGE = ROOT / 'tools' / 'upscale' / 'build' / 'triage.json'
 KEY_RE = re.compile(r'^\d+_\d+$')
 START = '<!-- ai-upscales:start -->'
 END = '<!-- ai-upscales:end -->'
@@ -189,6 +210,10 @@ def main():
         description='Install approved AI upscales into assets/zones.')
     ap.add_argument('keys', nargs='*')
     ap.add_argument('--feedback', action='append', default=[])
+    ap.add_argument('--passed', action='store_true')
+    ap.add_argument('--triage')
+    ap.add_argument('--no-triage', action='store_true')
+    ap.add_argument('--dupes', default=str(D.DEFAULT))
     ap.add_argument('--ai', default='G:/test/ai_2048')
     ap.add_argument('--zones', default=str(ROOT / 'assets' / 'zones'))
     ap.add_argument('--notice')
@@ -205,13 +230,28 @@ def main():
     mpath = Path(a.manifest)
     manifest = load_manifest(mpath)
     blobs = baseline_blobs(a.baseline)
+    kept = D.load(a.dupes)
+    mems = D.members(a.dupes)
+
+    def group(k):
+        """(picture key, [picture key + the other members])."""
+        pic = kept.get(k, k)
+        return pic, [pic] + sorted(mems.get(pic, []), key=key_order)
 
     if a.revert:
         bad = [k for k in a.revert if not KEY_RE.match(k)]
         if bad:
             sys.exit('bad key(s): %s' % ' '.join(bad))
-        restored, deleted = [], []
+        every = []
         for k in a.revert:
+            for m in group(k)[1]:
+                if m not in every:
+                    every.append(m)
+        extra = [m for m in every if m not in a.revert]
+        if extra:
+            print('reverting whole groups; also reverting: %s' % ' '.join(extra))
+        restored, deleted = [], []
+        for k in every:
             dest = zones / (k + '.png')
             if k in blobs:
                 restored.append(k)
@@ -223,12 +263,22 @@ def main():
                     dest.unlink()
             manifest.pop(k, None)
         print('%sreverted %d: restored %s; deleted %s' % (
-            'would have ' if a.dry_run else '', len(a.revert),
+            'would have ' if a.dry_run else '', len(every),
             ' '.join(restored) or '-', ' '.join(deleted) or '-'))
         if not a.dry_run:
             save_manifest(mpath, manifest)
             update_notice(notice, manifest)
         return
+
+    triage = None
+    if not a.no_triage:
+        tp = Path(a.triage) if a.triage else TRIAGE
+        if tp.exists():
+            triage = json.loads(tp.read_text(encoding='utf-8')).get('pictures', {})
+        elif a.triage:
+            sys.exit('triage file not found: %s' % tp)
+    if a.passed and triage is None:
+        sys.exit('--passed needs triage.json (not found, or --no-triage given)')
 
     keys = list(a.keys)
     for f in a.feedback:
@@ -236,67 +286,101 @@ def main():
     bad = [k for k in keys if not KEY_RE.match(k)]
     if bad:
         sys.exit('bad key(s): %s' % ' '.join(bad))
-    keys = sorted(set(keys), key=key_order)
-    if not keys:
-        sys.exit('no keys given (use KEY or --feedback FILE)')
+    pics = sorted({group(k)[0] for k in keys}, key=key_order)
+    from_passed = []
+    if a.passed:
+        for p, rec in triage.items():
+            if rec.get('verdict') in ('pass', 'aligned') and p not in pics:
+                from_passed.append(group(p)[0])
+        from_passed = sorted(set(from_passed) - set(pics), key=key_order)
+        pics = sorted(set(pics) | set(from_passed), key=key_order)
+    if not pics:
+        sys.exit('no keys given (use KEY, --feedback FILE or --passed)')
 
-    todo, skipped = [], []
-    for k in keys:
-        p = ai / (k + '.png')
-        if not p.exists():
-            skipped.append((k, 'no AI file'))
+    def find_source(pic, dests):
+        rec = (triage or {}).get(pic)
+        if rec and rec.get('image'):
+            return Path(rec['image'])
+        for k in dests:
+            if (ai / (k + '.png')).exists():
+                return ai / (k + '.png')
+        return ai / (pic + '.png')
+
+    todo, skipped = [], []     # todo: (picture, dests, source)
+    for pic in pics:
+        dests = group(pic)[1]
+        src = find_source(pic, dests)
+        if not src.exists():
+            skipped.append((pic, 'no AI file'))
             continue
-        st = p.stat()
+        st = src.stat()
         if time.time() - st.st_mtime < 5:
-            skipped.append((k, 'still being written'))
+            skipped.append((pic, 'still being written'))
             continue
-        m = manifest.get(k)
-        if (not a.force and m and m['ai_bytes'] == st.st_size
-                and m['ai_mtime'] == int(st.st_mtime)):
-            skipped.append((k, 'already installed'))
+        sp = str(src).replace('\\', '/')
+        current = all(
+            (m := manifest.get(k)) and m['ai_bytes'] == st.st_size
+            and m['ai_mtime'] == int(st.st_mtime) and m.get('source') == sp
+            and (zones / (k + '.png')).exists() for k in dests)
+        if not a.force and current:
+            skipped.append((pic, 'already installed'))
             continue
-        todo.append(k)
+        todo.append((pic, dests, src))
+
+    def verdict(pic):
+        rec = (triage or {}).get(pic)
+        return rec.get('verdict') if rec else None
 
     if a.dry_run:
-        print('would install %d: %s' % (len(todo), ' '.join(todo) or '-'))
-        for k, why in skipped:
-            print('would skip %s (%s)' % (k, why))
+        print('would install %d picture(s) to %d file(s), %d from --passed' % (
+            len(todo), sum(len(d) for _, d, _ in todo), len(from_passed)))
+        for pic, dests, src in todo:
+            v = verdict(pic)
+            print('  %s -> %s\n    source %s%s' % (
+                pic, ' '.join(dests), str(src).replace('\\', '/'),
+                '\n    triage %s' % v if v else ''))
+        for pic, why in skipped:
+            print('would skip %s (%s)' % (pic, why))
         return
 
     zones.mkdir(parents=True, exist_ok=True)
-    paths = [str(ai / (k + '.png')) for k in todo]
     done, total = {}, 0
     if todo:
         with ProcessPoolExecutor(max_workers=max(1, a.jobs)) as ex:
-            results = list(ex.map(convert, paths))
+            results = list(ex.map(convert, [str(s) for _, _, s in todo]))
         today = datetime.date.today().isoformat()
-        for k, (data, err) in zip(todo, results):
+        for (pic, dests, src), (data, err) in zip(todo, results):
             if err:
-                skipped.append((k, err))
+                skipped.append((pic, err))
                 continue
-            src = ai / (k + '.png')
             st = src.stat()
-            dest = zones / (k + '.png')
-            tmp = zones / (k + '.png.tmp')
-            tmp.write_bytes(data)
-            os.replace(tmp, dest)
-            kind = replaced_kind(blobs.get(k))
-            manifest[k] = {'ai_bytes': st.st_size, 'ai_mtime': int(st.st_mtime),
-                           'bytes': len(data), 'replaced': kind,
-                           'installed': today}
-            done[k] = kind
-            total += len(data)
+            for k in dests:
+                dest = zones / (k + '.png')
+                tmp = zones / (k + '.png.tmp')
+                tmp.write_bytes(data)
+                os.replace(tmp, dest)
+                kind = replaced_kind(blobs.get(k))
+                manifest[k] = {'ai_bytes': st.st_size,
+                               'ai_mtime': int(st.st_mtime),
+                               'bytes': len(data), 'replaced': kind,
+                               'installed': today,
+                               'source': str(src).replace('\\', '/')}
+                done[k] = kind
+                total += len(data)
         save_manifest(mpath, manifest)
         update_notice(notice, manifest)
 
-    print('installed %d, skipped %d, %.1f MB written' % (
-        len(done), len(skipped), total / 1e6))
+    print('installed %d file(s) from %d picture(s) (%d picture(s) from '
+          '--passed), skipped %d, %.1f MB written' % (
+              len(done), len({p for p, _, _ in todo if p in done}),
+              len([p for p in from_passed if p in done]),
+              len(skipped), total / 1e6))
     for kind in ('remapster', 'game', None):
         ks = [k for k, v in done.items() if v == kind]
         if ks:
             print('  replaced %s: %s' % (kind or 'nothing (new)', ' '.join(ks)))
-    for k, why in skipped:
-        print('  skipped %s: %s' % (k, why))
+    for pic, why in skipped:
+        print('  skipped %s: %s' % (pic, why))
 
 
 if __name__ == '__main__':
