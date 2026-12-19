@@ -30,9 +30,27 @@ original of that name:
   (`29_1`, `29_2` and `30_1`, `30_2`) on one grid. Which of the two replaces
   the sheet is the user's call; `install.py` skips both until then.
 
+## Where it stands (Saturday 2026-12-19)
+
+Every one of the 149 warp pictures now has a native 2048 upscale. `redo.py`
+redid 129 of them in four runs: 4_1 first, then batches of 40, 40 and 48. All
+129 passed `check.py`. 126 passed on the first request and 3 on the second
+(240_0, 26_2, 79_2). They all measure -13.1 to -8.7 dB on `native.py`. They
+are in `~/MapUpscale/native_2k/`, and the queue is empty.
+
+The review page sends all 129 back for review: the 46 turned down and the 83
+approved at 2x. The old verdict and notes stay in each picture's history. The
+20 that were native 2048 and approved before stay approved. Nothing is
+installed yet.
+
+Next: review on the page (filters "Redone after you turned it down" and "Native
+2K"), then step 5 below (back up, `rejects.py`, `triage.py`,
+`native_queue.py`). Anything turned down goes back into the queue for step 3.
+Then step 6 installs the approved ones. Pick the Riverne maps before that.
+
 The numbers below are from before the pivot and count every map.
 
-## Where it stopped
+## Where it stopped on 2026-12-18
 
 - **Review:** every picture was reviewed once. 433 were approved and 154 were
   turned down. `rejected.json` lists the turned-down pictures with the
