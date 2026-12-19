@@ -83,8 +83,13 @@ format. `install.py --feedback build/approved_2026-12-19.txt --dry-run` would
 install 145 pictures to 151 files and skip the Riverne maps 29_1, 29_2, 30_1
 and 30_2, since each site's sheet is drawn from two of them.
 
-Next: the user picks which game map stands for Riverne Site B01 (`29_0`: 29_1
-or 29_2) and Site A01 (`30_0`: 30_1 or 30_2). Then step 6 installs.
+**Installed (2026-12-19):** the user picked 29_1 for Riverne Site B01 (`29_0`)
+and 30_1 for Site A01 (`30_0`); `warps.PICKED` records it. `install.py
+--feedback build/approved_2026-12-19.txt` wrote all 153 warp sheets from 147
+upscales (6 pictures fill two sheets each): 106 replaced Remapster's art, 47
+the game's 512 px maps. `installed.json` and `assets/zones/NOTICE.md` list
+them. The game's Riverne maps share Remapster's layout, so each site's Home
+Point needed no move. They lack Remapster's route lines and exit labels.
 
 The numbers below are from before the pivot and count every map.
 
