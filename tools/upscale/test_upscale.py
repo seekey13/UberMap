@@ -171,6 +171,12 @@ def test_rejects(tmp):
     old.write_bytes(b'y' * 12)                                  # a new upscale written over the old file
     os.utime(old, (t0 + 200, t0 + 200))
     check('rejects: a new file at the same path counts', not T.is_rejected(old, rj))
+    st = other.stat()
+    pick = {'file': str(other).replace('\\', '/'), 'size': st.st_size, 'mtime': int(st.st_mtime)}
+    check('picks: the file picked is found, turned down or not', T.picked_file(pick, [redo, other]) == other)
+    check('picks: no other file stands in for it', T.picked_file(pick, [redo]) is None)
+    other.write_bytes(b'z' * 14)                                # a new upscale written over the picked file
+    check('picks: a new file at the same path is not the pick', T.picked_file(pick, [other]) is None)
     n = RJ.note('missing arrows', [{'x': 134, 'y': 169, 'cat': 'missing', 'text': 'arrows'}],
                 {'tex_corr': 0.5, 'tex_energy': 0.6, 'tex_at': ['C-3'], 'problems': ['texture'], 'tone': 2},
                 {'before': 3.2, 'scale': [1.0, 1.003]})

@@ -323,6 +323,22 @@ function archive() {
   save();
   return moved;
 }
+// A pick (picked.json, which triage.py follows): the upscale the user chose for a
+// picture outside the page, and the verdict they gave it.  It counts as given here,
+// once for each upscale picked, so a verdict changed on the page afterwards stands.
+function takePicks() {
+  let n = 0;
+  for (const m of MAPS) {
+    const p = m.pick, up = upOf(m);
+    if (!p || !p.verdict || !up) continue;
+    const e = entry(m.key);
+    if (e.picked === up) continue;
+    e.picked = up;
+    if (!e.verdict || e.on !== up) { e.verdict = p.verdict; e.on = up; n++; }
+  }
+  save();
+  return n;
+}
 function passes(m) {
   const q = $('#q').value.trim().toLowerCase();
   if (q && !(m.name.toLowerCase().includes(q) || m.key === q || String(m.zone) === q || m.key.startsWith(q + '_'))) return false;
@@ -446,7 +462,9 @@ function side() {
   $('#t-key').textContent = `map ${m.key} · zone ${m.zone}, map ${m.map}` +
     (m.same && m.same.length ? ` · the same picture as ${m.same.join(', ')}` : '');
   $('#t-use').textContent = m.used ? 'A sheet UberMap draws.' : 'Not a sheet UberMap draws yet.';
-  $('#t-file').textContent = (m.came ? `Showing ${m.came}: ` : '') + m.aipath;
+  $('#t-file').textContent = (m.came ? `Showing ${m.came}: ` : '') + m.aipath +
+    (m.pick ? ` · You picked this upscale${m.pick.on ? ` on ${m.pick.on}` : ''}` +
+      `${m.pick.why ? `: ${m.pick.why}` : ''} (picked.json).` : '');
   const past = pastOf(m), tp = $('#t-past');
   tp.hidden = !past.length;
   tp.innerHTML = past.map(p => {
@@ -980,6 +998,7 @@ if (hm && MODES.includes(hm)) {
   document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.m === hm));
 }
 const refiled = archive();
+takePicks();
 if (MAPS.some(redoneAfter)) { $('#show').value = 'again'; reorder(); }
 else if (MAPS.some(m => m.auto)) { $('#show').value = 'autofail'; reorder(); }
 if (refiled) $('#backed').textContent = `${refiled} verdict${refiled > 1 ? 's' : ''} on an earlier upscale filed under ` +

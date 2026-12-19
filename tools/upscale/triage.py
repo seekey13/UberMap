@@ -4,7 +4,8 @@ UberMap - the automated first pass over the AI upscales.
     tools/upscale/.venv/Scripts/python -I tools/upscale/triage.py
         [KEY ...] [--src G:/test] [--ai G:/test/ai_2048]
         [--results DIR ...] [--aligned DIR] [--out FILE]
-        [--rejected tools/upscale/rejected.json] [--allow-enlarged] [--every-map] [--jobs N] [--force]
+        [--rejected tools/upscale/rejected.json] [--picked tools/upscale/picked.json]
+        [--allow-enlarged] [--every-map] [--jobs N] [--force]
 
 Goes through every distinct picture that a warp lands on (the sheets of
 lib/zonemaps.lua, read by warps.py; dupes.json folds the game's copies of one
@@ -15,7 +16,11 @@ picture into the key that stands for them), and for each:
      redo.py's native 2K ones), less those the review turned down
      (rejected.json, written by rejects.py: a file counts as turned down while
      its size and time are the ones recorded) and, for a picture turned down,
-     any upscale older than the turn-down: it waits for a redo
+     any upscale older than the turn-down: it waits for a redo.  A picture in
+     picked.json has the one upscale the user chose there instead, turned
+     down or not, while the file's size and time are the ones recorded:
+     {picture: {file, size, mtime, verdict, on, why}}.  The review page takes
+     the pick's verdict as given.
   2. measures each one's grid (align.py) and, when the ruler's lines are off,
      writes the upscale rescaled into place to <aligned>/<file>.png
   3. measures what it then is (build_review.measure: the grid kept, the
@@ -102,6 +107,24 @@ def load_rejected(path):
     """{picture: [rejection]} from rejects.py's file, or {} without one."""
     p = Path(path)
     return json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+
+
+def load_picked(path):
+    """{picture: pick} from picked.json, or {} without one.  A pick is the upscale
+    the user chose for a picture: {file, size, mtime, verdict, on, why}."""
+    p = Path(path)
+    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+
+
+def picked_file(pick, files):
+    """The one of files a pick names, while its size and time are the ones
+    recorded (a new file written to the same path is a new upscale), or None."""
+    for f in files:
+        st = Path(f).stat()
+        if norm(f) == norm(pick['file']) and pick.get('size') in (None, st.st_size) \
+                and pick.get('mtime') in (None, int(st.st_mtime)):
+            return f
+    return None
 
 
 def is_rejected(path, rejections):
@@ -196,6 +219,8 @@ def main():
     ap.add_argument('--out', default=str(HERE / 'build' / 'triage.json'))
     ap.add_argument('--rejected', default=str(HERE / 'rejected.json'),
                     help="the upscales the review turned down (rejects.py); '' for none")
+    ap.add_argument('--picked', default=str(HERE / 'picked.json'),
+                    help="the upscale the user chose for a picture, over the ranking and any turn-down; '' for none")
     ap.add_argument('--allow-enlarged', action='store_true',
                     help='put an enlarged redo of a turned-down picture up for review too')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
@@ -248,6 +273,25 @@ def main():
             for f in cands[k]:
                 (turned.setdefault(pic, []) if rj and is_rejected(f, rj) else keep).append(f)
             cands[k] = keep
+    # a pick stands over the ranking and over any turn-down: the picture shows that upscale alone
+    picked = load_picked(a.picked) if a.picked else {}
+    pinned, lost = {}, []
+    for pic, pk in picked.items():
+        if pic not in same:
+            continue
+        f = picked_file(pk, [f for k in same[pic] for f in cands[k]] + turned.get(pic, []))
+        if f is None:
+            lost.append(f"{pic} ({pk['file']})")
+            continue
+        pinned[pic] = pk
+        m = BOT.match(f.stem)
+        of = m.group(1) if m else f.stem          # the copy whose upscale it is
+        for k in same[pic]:
+            cands[k] = [f] if k == of else []
+        if pic in turned:
+            turned[pic] = [x for x in turned[pic] if x != f]
+            if not turned[pic]:
+                del turned[pic]
     old = json.loads(out.read_text(encoding='utf-8')) if out.exists() else {}
     cache = {} if a.force else old.get('measured', {})
 
@@ -298,10 +342,12 @@ def main():
         cs = [measured[str(f)] for k in same[pic] for f in cands[k]
               if str(f) in measured and 'error' not in measured[str(f)]]
         rec = {'same': [k for k in same[pic] if k != pic]}
+        if pic in pinned:
+            rec['picked'] = {f: pinned[pic].get(f) for f in ('file', 'verdict', 'on', 'why')}
         if rejected.get(pic):
             rec['rejected'] = [{f: r.get(f) for f in ('file', 'on', 'notes', 'marks')}
                                for r in rejected[pic]]
-            held = [c for c in cs if held_back(c, rejected[pic], a.allow_enlarged)]
+            held = [] if pic in pinned else [c for c in cs if held_back(c, rejected[pic], a.allow_enlarged)]
             if held:
                 rec['held'] = [{'file': c['file'], 'native_db': c.get('native_db')} for c in held]
                 cs = [c for c in cs if c not in held]
@@ -340,6 +386,10 @@ def main():
     if turned:
         n = sum(len(v) for v in turned.values())
         print(f'  {n} upscale(s) of {len(turned)} picture(s) left out: the review turned them down')
+    if pinned:
+        print(f"  {len(pinned)} picture(s) on the upscale the user picked (picked.json): {' '.join(pinned)}")
+    if lost:
+        print(f"  pick(s) ignored, the file is gone or has changed: {', '.join(lost)}")
     held = [p for p in pics.values() if p.get('held')]
     if held:
         print(f"  {sum(len(p['held']) for p in held)} enlarged redo(s) of {len(held)} turned-down picture(s) "

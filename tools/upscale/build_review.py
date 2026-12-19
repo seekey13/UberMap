@@ -612,6 +612,8 @@ def main():
                 row['rej'] = [{'file': r['file'].replace('\\', '/'), 'on': r.get('on') or '',
                                'notes': r.get('notes') or '', 'marks': r.get('marks') or []}
                               for r in tri['rejected']]
+            if tri.get('picked') and has_ai:
+                row['pick'] = {f: tri['picked'].get(f) or '' for f in ('verdict', 'on', 'why')}
             row['used'] = any(x in used for x in [k] + row['same'])
             if has_ai:
                 al = tri['align']
