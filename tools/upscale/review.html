@@ -220,7 +220,7 @@
   <div class="past" id="t-past" hidden></div>
   <h3>Your verdict</h3>
   <div class="verdict">
-    <button class="btn ok" id="v-ok">Approve</button>
+    <button class="btn ok" id="v-ok" title="Approve, then go to the next map in the list still to judge">Approve</button>
     <button class="btn no" id="v-no">Needs work</button>
   </div>
   <h3>Marks <span class="cnt" id="mk-n"></span></h3>
@@ -419,6 +419,15 @@ function step(dir) {
     if (passes(MAPS[i])) return i;
   }
   return cur;
+}
+// after an approval: the next map down the list still to judge, else simply the next one
+function nextToReview() {
+  const at = order.indexOf(cur);
+  for (let k = 1; k < order.length; k++) {
+    const m = MAPS[order[(at + k) % order.length]];
+    if (m.ai && !stateOf(m) && passes(m)) return order[(at + k) % order.length];
+  }
+  return step(1);
 }
 
 // ---- the side panel ---------------------------------------------------------------
@@ -870,7 +879,9 @@ const verdict = v => {
   const e = entry(M().key);
   e.verdict = e.verdict === v ? undefined : v;
   if (e.verdict) e.on = upOf(M()); else delete e.on;
-  save(); verdictButtons(); cards();
+  save();
+  const next = e.verdict === 'approved' ? nextToReview() : cur;
+  if (next !== cur) pick(next); else { verdictButtons(); cards(); }
 };
 $('#v-ok').onclick = () => verdict('approved');
 $('#v-no').onclick = () => verdict('changes');
