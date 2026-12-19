@@ -91,6 +91,15 @@ the game's 512 px maps. `installed.json` and `assets/zones/NOTICE.md` list
 them. The game's Riverne maps share Remapster's layout, so each site's Home
 Point needed no move. They lack Remapster's route lines and exit labels.
 
+**Torn edge (2026-12-19):** that install shipped every sheet opaque. The game
+paints its parchment's torn edge (and its city maps' one-pixel frame) black
+where the texture is see-through, and the upscales kept the black. Remapster's
+art had it as alpha. `install.edge_alpha` now makes black that joins the
+sheet's border see-through, with a 3 px soft rim. Dark ink inside the paper
+is left alone. The 153 sheets were reinstalled with `--force` from the same
+sources. Transparency is 0 to 2.7% of a sheet, median 1.9%; Nashmau (53_0)
+has no torn edge and stays fully opaque.
+
 The numbers below are from before the pivot and count every map.
 
 ## Where it stopped on 2026-12-18

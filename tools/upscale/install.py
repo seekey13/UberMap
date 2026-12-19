@@ -33,7 +33,9 @@ for it (29_1 and 30_1, the user's pick).
 --every-map writes every group member under its own key, as before, and
 --passed then considers every picture.
 
-Each AI file (2048x2048 RGB PNG) is reduced to 256 colours and
+Each AI file (2048x2048 RGB PNG) gets its torn edge back as transparency
+(edge_alpha: the game paints it black where its texture is see-through, and
+the upscales keep the black), is reduced to 256 colours and
 recompressed with oxipng exactly as the Remapster art was, then written to
 <zones>/<key>.png, replacing a file of that name. Every install is recorded in
 the manifest (installed.json: one entry per key, with the source used), and the
@@ -89,6 +91,9 @@ START = '<!-- ai-upscales:start -->'
 END = '<!-- ai-upscales:end -->'
 ANCHOR = "These images are Square Enix's."
 SIZE = 2048
+EDGE_CORE = 40     # edge_alpha: brightest channel under this, joined to the border: see-through
+EDGE_SOFT = 110    # ...and alpha ramps to opaque by this, within EDGE_BAND px of it
+EDGE_BAND = 3
 
 
 def key_order(key):
@@ -96,15 +101,63 @@ def key_order(key):
     return int(zone), int(num)
 
 
+def _spread(m):
+    """m grown by one pixel in the four directions."""
+    n = m.copy()
+    n[1:] |= m[:-1]
+    n[:-1] |= m[1:]
+    n[:, 1:] |= m[:, :-1]
+    n[:, :-1] |= m[:, 1:]
+    return n
+
+
+def edge_alpha(rgb):
+    """Alpha for an RGB sheet (H x W x 3 uint8): its torn edge made see-through.
+
+    The game draws the torn edge round its parchment, and the one-pixel frame
+    of its city maps, in black where the texture is see-through; its PNGs and
+    the upscales keep the black and lose the alpha. Black here is every pixel
+    whose brightest channel is under EDGE_CORE and that joins the sheet's
+    border through other such pixels (4-connected): it gets alpha 0. Dark ink
+    inside the paper (Palborough's blot) does not touch the border and stays.
+    Within EDGE_BAND pixels of that, alpha ramps up from EDGE_CORE to
+    EDGE_SOFT so the edge is smooth, not stepped.
+    """
+    import numpy as np
+    lum = rgb.max(-1).astype(np.float32)
+    dark = lum < EDGE_CORE
+    reach = np.zeros_like(dark)
+    reach[0] = reach[-1] = True
+    reach[:, 0] = reach[:, -1] = True
+    reach &= dark
+    while True:
+        grown = _spread(reach) & dark
+        if (grown == reach).all():
+            break
+        reach = grown
+    band = reach
+    for _ in range(EDGE_BAND):
+        band = _spread(band)
+    band &= ~reach
+    alpha = np.full(lum.shape, 255, np.uint8)
+    ramp = np.clip((lum - EDGE_CORE) / (EDGE_SOFT - EDGE_CORE), 0, 1) * 255
+    alpha[band] = np.rint(ramp[band]).astype(np.uint8)
+    alpha[reach] = 0
+    return alpha
+
+
 def convert(path):
     """AI file -> optimised 256-colour PNG bytes, or an error string."""
     from PIL import Image
+    import numpy as np
     import oxipng
     try:
         with Image.open(path) as im:
             if im.size != (SIZE, SIZE):
                 return None, 'size %dx%d, not %d' % (im.size[0], im.size[1], SIZE)
-            q = im.convert('RGBA').quantize(
+            rgb = np.asarray(im.convert('RGB'))
+            rgba = Image.fromarray(np.dstack([rgb, edge_alpha(rgb)]), 'RGBA')
+            q = rgba.quantize(
                 colors=256, method=Image.Quantize.FASTOCTREE,
                 dither=Image.Dither.FLOYDSTEINBERG)
     except Exception as e:
@@ -190,7 +243,8 @@ def notice_block(manifest):
     prose = (
         head + ' of the game\'s own map, drawn with Grok (xAI) image '
         'generation, enlarged to 2048×2048 with Lanczos where Grok drew it '
-        'smaller, and approved by eye against the original, then reduced to '
+        'smaller, and approved by eye against the original, then given a '
+        'see-through torn edge where the game\'s map is black, reduced to '
         '256 colours and recompressed with oxipng the same '
         'way as the Remapster art. ' + who + ' **not** under CC BY-SA. Where '
         'a file of the same name is listed above, the upscale has replaced '

@@ -23,9 +23,14 @@ at 1024 and enlarged does not; triage holds back an enlarged redo of a
 picture turned down, and ranks a native upscale over an enlarged one only
 among those that pass.
 
+and the torn edge (install.edge_alpha): black joined to the sheet's border,
+cracks included, turns see-through with a soft rim, ink inside the paper does
+not, and install writes it into the 256-colour PNG.
+
 Prints each check and exits 1 if any fails.
 """
 
+import io
 import sys
 import tempfile
 from pathlib import Path
@@ -37,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as AL              # noqa: E402
 import build_review as B        # noqa: E402
 import dupes as D               # noqa: E402
+import install as IN            # noqa: E402
 import native as NV             # noqa: E402
 import rejects as RJ            # noqa: E402
 import triage as T              # noqa: E402
@@ -266,6 +272,38 @@ def test_warps(tmp):
     check('warps: the real keys include the odd ones', all(k in real for k in ('15_0', '238_1', '238_2', '191_0')))
 
 
+def test_edge_alpha(tmp):
+    paper = np.zeros((64, 64, 3), np.uint8)
+    paper[...] = (200, 170, 110)
+    paper[:, :6] = (2, 0, 0)            # torn edge, black as the game paints it
+    paper[30, 6:20] = (0, 0, 0)         # a crack running in from it
+    paper[40:46, 40:46] = (10, 5, 0)    # an ink blot inside the paper
+    paper[10, 6] = (82, 40, 10)         # dim rim pixel beside the edge
+    paper[10, 30] = (82, 40, 10)        # same colour, far from the edge
+    a = IN.edge_alpha(paper)
+    check('edge alpha: black joined to the border is see-through',
+          a[:, :6].max() == 0 and a[30, 6:20].max() == 0, str(a[30, :22].tolist()))
+    check('edge alpha: dark ink inside the paper stays opaque', a[40:46, 40:46].min() == 255)
+    check('edge alpha: a dim pixel beside the edge ramps, one far from it does not',
+          (a[10, 6], a[10, 30]) == (153, 255), str((a[10, 6], a[10, 30])))
+    check('edge alpha: paper stays opaque', a[5:25, 10:60].min() >= 153 and a[50:, 50:].min() == 255)
+
+    sheet = np.zeros((IN.SIZE, IN.SIZE, 3), np.uint8)
+    sheet[...] = (200, 170, 110)
+    sheet[:, :24] = 0
+    sheet[:8] = 0
+    f = tmp / 'edge.png'
+    Image.fromarray(sheet).save(f)
+    data, err = IN.convert(str(f))
+    with Image.open(io.BytesIO(data)) as im:
+        out = np.asarray(im.convert('RGBA'))[..., 3]
+        mode, trns = im.mode, 'transparency' in im.info
+    check('edge alpha: install writes it into the 256-colour PNG',
+          err is None and mode == 'P' and trns and out[:, :24].max() == 0
+          and out[:8].max() == 0 and out[100:, 100:].min() >= 254,
+          '%s %s %s' % (err, mode, trns))
+
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -275,6 +313,7 @@ def main():
         test_rejects(tmp)
         test_native(tmp)
         test_warps(tmp)
+        test_edge_alpha(tmp)
     print(f"\n{'all passed' if not FAILED else f'{len(FAILED)} failed: ' + ', '.join(FAILED)}")
     sys.exit(1 if FAILED else 0)
 

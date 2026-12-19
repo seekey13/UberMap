@@ -66,11 +66,12 @@ the in-game map of FINAL FANTASY XI, read out of the game's own data files by
 These 153 files are neither Remapster's nor the game's maps as the game ships
 them. Each is an AI upscale of the game's own map, drawn with Grok (xAI) image
 generation, enlarged to 2048×2048 with Lanczos where Grok drew it smaller, and
-approved by eye against the original, then reduced to 256 colours and
-recompressed with oxipng the same way as the Remapster art. They are **not**
-under CC BY-SA. Where a file of the same name is listed above, the upscale has
-replaced it: 106 replace Remapster's art, 47 replace the game's 512 px maps,
-and 0 are maps UberMap does not draw yet.
+approved by eye against the original, then given a see-through torn edge where
+the game's map is black, reduced to 256 colours and recompressed with oxipng
+the same way as the Remapster art. They are **not** under CC BY-SA. Where a
+file of the same name is listed above, the upscale has replaced it: 106
+replace Remapster's art, 47 replace the game's 512 px maps, and 0 are maps
+UberMap does not draw yet.
 
 `2_1`, `4_1`, `5_0`, `7_0`, `11_0`, `12_0`, `15_0`, `24_0`, `25_0`, `26_1`,
 `26_2`, `26_3`, `27_1`, `28_1`, `29_0`, `30_0`, `33_0`, `34_1`, `35_1`,
