@@ -879,6 +879,33 @@
      "text": "this should be a square"
     }
    ]
+  },
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/115_0-20261219-153134-406.png",
+   "size": 6373331,
+   "mtime": 1797712323,
+   "at": 1797713958,
+   "on": "2026-12-19",
+   "notes": "",
+   "marks": [
+    {
+     "x": 252,
+     "y": 197,
+     "w": 7,
+     "h": 6,
+     "cat": "other",
+     "text": "this should be a square"
+    }
+   ]
+  },
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/115_0-20261219-160015-912.png",
+   "size": 6307409,
+   "mtime": 1797714046,
+   "at": 1797714116,
+   "on": "2026-12-19",
+   "notes": "Turned down by Claude before your review: the red square is 44-47 px across at 2048, three times the game map's 3-4 px (12-16 at 2048), and dark crimson instead of its coral red.",
+   "marks": []
   }
  ],
  "117_0": [
@@ -919,6 +946,33 @@
      "text": "this should be a square"
     }
    ]
+  },
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/118_0-20261219-153134-812.png",
+   "size": 6329362,
+   "mtime": 1797712320,
+   "at": 1797713958,
+   "on": "2026-12-19",
+   "notes": "",
+   "marks": [
+    {
+     "x": 157,
+     "y": 229,
+     "w": 6,
+     "h": 6,
+     "cat": "other",
+     "text": "this should be a square"
+    }
+   ]
+  },
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/118_0-20261219-160016-321.png",
+   "size": 6390300,
+   "mtime": 1797714045,
+   "at": 1797714116,
+   "on": "2026-12-19",
+   "notes": "Turned down by Claude before your review: the red square is 44-47 px across at 2048, three times the game map's 3-4 px (12-16 at 2048), and dark crimson instead of its coral red.",
+   "marks": []
   }
  ],
  "119_0": [
@@ -1447,6 +1501,15 @@
    "at": 1797712220,
    "on": "2026-12-19",
    "notes": "the coloring/weathering/texture/shading on the map is too strong",
+   "marks": []
+  },
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/208_1-20261219-153104-895.png",
+   "size": 6504891,
+   "mtime": 1797712288,
+   "at": 1797713958,
+   "on": "2026-12-19",
+   "notes": "the wall appears to be 2 lines it should only be one.",
    "marks": []
   }
  ],

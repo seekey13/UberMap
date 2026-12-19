@@ -54,7 +54,19 @@ check.py PASS on the first request, -10.6 to -9.1 dB. Named keys are needed,
 since `--all` skips a published key. The queue is empty again. The 83 approved
 at 2x have no verdict on their native redo yet.
 
-Next: review the 4 redos (filter "Redone after you turned it down") and the 83
+Second look at those 4 (verdicts in `build/review_progress_2026-12-19b.json`,
+also from Brave): 119_0 approved. 115_0 and 118_0 still drew the red square
+as a round dot. 208_1 drew each cave wall as two thin lines; the game draws
+one. The review's own notes were too terse for Grok, so `redo.py --queue
+build/native_queue_explained_2026-12-19*.json` added a sentence saying what
+the game map shows. 208_1's walls came out single on the first try. The
+squares came out 45 px and dark red. Claude turned those down in
+`rejected.json` (the note says so) and asked for the measured size: 3-4 px on
+the 512 map, coral red about (240, 80, 72). 115_0 then matched (17 px at
+2048). 118_0 is still 34 px, about twice the game's; that's for the user to
+judge.
+
+Next: review the 3 redos (filter "Redone after you turned it down") and the 83
 (filter "To review"). Then step 6 installs the approved ones. Pick the Riverne
 maps before that.
 
