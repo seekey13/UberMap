@@ -48,13 +48,15 @@ down. 115_0, 118_0 and 119_0 each have a marked spot that should be a square.
 208_1's colour, weathering, texture and shading are too strong. Step 5 has
 been run on that review. The verdicts are in
 `build/review_progress_2026-12-19.json`, taken from Brave's storage, not from
-the page's backup button. `rejected.json` records the 4, and
-`build/native_queue.json` holds just those 4. The 83 approved at 2x have no
-verdict on their native redo yet.
+the page's backup button. `rejected.json` records the 4.
+`redo.py 115_0 118_0 119_0 208_1 --input lanczos` redid them: native 2048,
+check.py PASS on the first request, -10.6 to -9.1 dB. Named keys are needed,
+since `--all` skips a published key. The queue is empty again. The 83 approved
+at 2x have no verdict on their native redo yet.
 
-Next: step 3 for the 4 in the queue. Review the 83 (filter "To review"), then
-the 4 redos when they're in. Then step 6 installs the approved ones. Pick the
-Riverne maps before that.
+Next: review the 4 redos (filter "Redone after you turned it down") and the 83
+(filter "To review"). Then step 6 installs the approved ones. Pick the Riverne
+maps before that.
 
 The numbers below are from before the pivot and count every map.
 
