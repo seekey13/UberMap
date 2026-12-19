@@ -4591,19 +4591,11 @@ function ZONES.draw(origin_x, origin_y, view_w, view_h)
     local x1 = mm.to_screen(r.x1, ui.pan_x, ui.zoom, origin_x);
     local y1 = mm.to_screen(r.y1, ui.pan_y, ui.zoom, origin_y);
 
-    -- The shade, as four bands round the quad, each held inside the viewport:
-    -- a band turned inside out by a quad past the edge would fill over the art.
-    local shade = ui.style.u32('#000000', 0.45 * zone.a);
-    local vx0, vy0 = origin_x, origin_y;
-    local vx1, vy1 = origin_x + view_w, origin_y + view_h;
-    local cy0, cy1 = mm.clamp(y0, vy0, vy1), mm.clamp(y1, vy0, vy1);
-    for _, b in ipairs({ { vx0, vy0, vx1, cy0 }, { vx0, cy1, vx1, vy1 },
-                         { vx0, cy0, mm.clamp(x0, vx0, vx1), cy1 },
-                         { mm.clamp(x1, vx0, vx1), cy0, vx1, cy1 } }) do
-        if (b[3] > b[1] and b[4] > b[2]) then
-            dl:AddRectFilled({ b[1], b[2] }, { b[3], b[4] }, shade);
-        end
-    end
+    -- The shade, over the whole view and under the art: the sheet's torn edge
+    -- is see-through, and the world showing through it steps back with the
+    -- rest.
+    dl:AddRectFilled({ origin_x, origin_y }, { origin_x + view_w, origin_y + view_h },
+                     ui.style.u32('#000000', 0.45 * zone.a));
 
     local k = 1;
     if (zone.prev ~= nil) then
@@ -4620,8 +4612,6 @@ function ZONES.draw(origin_x, origin_y, view_w, view_h)
     if (k >= 1) then
         zone.prev = nil;
     end
-    dl:AddRect({ x0, y0 }, { x1, y1 }, ui.style.u32('#000000', 0.6 * zone.a),
-               0, ImDrawCornerFlags_All, 1);
 end
 
 -- Sends a row's warp, if it is one that can travel: the same two tests the
