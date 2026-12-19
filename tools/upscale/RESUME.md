@@ -66,8 +66,18 @@ the 512 map, coral red about (240, 80, 72). 115_0 then matched (17 px at
 2048). 118_0 is still 34 px, about twice the game's; that's for the user to
 judge.
 
-Next: review the 3 redos (filter "Redone after you turned it down") and the 83
-(filter "To review"). Then step 6 installs the approved ones. Pick the Riverne
+Third look (verdicts in `build/review_progress_2026-12-19c.json`): of the 83,
+81 were approved and 79_4 turned down ("lines are not crisp"). Its mountains
+were broken hairlines; it was redone with a note saying so, and the strokes
+came out clean. 115_0 and 118_0 went back to their first native redo with the
+round marker, `143919-238` and `143940-894`, which the user approved in chat.
+`picked.json` holds that choice. Triage shows a picked file even if it was
+turned down, and the page takes the pick's verdict as given (once, so a later
+change on the page stands). 117_0 lost its approval in that session (perhaps
+a click on Approve, which clears an approval); it's to judge again.
+
+Next: review 79_4, 208_1 and 117_0 (filter "Redone after you turned it
+down"); the other 146 are approved. Then step 6 installs the approved ones. Pick the Riverne
 maps before that.
 
 The numbers below are from before the pivot and count every map.

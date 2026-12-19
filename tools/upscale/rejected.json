@@ -713,6 +713,25 @@
    "marks": []
   }
  ],
+ "79_4": [
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/79_4-20261219-144831-389.png",
+   "size": 6008527,
+   "mtime": 1797709737,
+   "at": 1797714411,
+   "on": "2026-12-19",
+   "notes": "",
+   "marks": [
+    {
+     "x": 194,
+     "y": 155,
+     "w": 126,
+     "h": 159,
+     "text": "lines are not crisp like the others"
+    }
+   ]
+  }
+ ],
  "86_6": [
   {
    "file": "G:\\test\\ai_2048\\86_6.png",
