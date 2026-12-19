@@ -28,7 +28,8 @@ sheet's key. So the upscale of the game's 191_1 is installed as 191_0 and
 replaces the Remapster file, and its manifest entry is 191_0. A member with no
 sheet is not written; a picture with no sheet at all is skipped ("not a warp
 sheet"), and so is one of the maps a sheet is drawn from with others (29_1,
-29_2: sheet 29_0, 30_1, 30_2: sheet 30_0), until the user picks one.
+29_2: sheet 29_0, 30_1, 30_2: sheet 30_0) but the one warps.PICKED names
+for it (29_1 and 30_1, the user's pick).
 --every-map writes every group member under its own key, as before, and
 --passed then considers every picture.
 
@@ -341,7 +342,10 @@ def main():
                     dests.append(d)
             if not dests:
                 shared = next((W.shared_sheet(m) for m in members if W.shared_sheet(m)), None)
-                if shared:
+                if shared and W.PICKED.get(shared):
+                    skipped.append((pic, 'sheet %s shows %s, the map picked for it (warps.PICKED)' % (
+                        shared, W.PICKED[shared])))
+                elif shared:
                     skipped.append((pic, 'sheet %s is drawn from %s: pick one' % (
                         shared, ' and '.join(W.GAME_MAPS[shared]))))
                 else:
@@ -413,7 +417,7 @@ def main():
 
     print('installed %d file(s) from %d picture(s) (%d picture(s) from '
           '--passed), skipped %d, %.1f MB written' % (
-              len(done), len({p for p, _, _ in todo if p in done}),
+              len(done), len({p for p, ds, _ in todo if any(d in done for d in ds)}),
               len([p for p in from_passed if p in done]),
               len(skipped), total / 1e6))
     for kind in ('remapster', 'game', None):

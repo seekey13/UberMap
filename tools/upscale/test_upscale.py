@@ -256,8 +256,10 @@ def test_warps(tmp):
           W.game_keys(f) == {'5_1', '15_1', '29_1', '29_2', '130_0', '130_3', '191_1'}, str(sorted(W.game_keys(f))))
     check('warps: pictures fold copies',
           W.pictures({'5_1': '4_1', '130_3': '130_3'}, f) == {'4_1', '15_1', '29_1', '29_2', '130_0', '130_3', '191_1'})
-    check('warps: sheet_for', (W.sheet_for('5_1', f), W.sheet_for('191_1', f), W.sheet_for('29_1', f),
+    check('warps: sheet_for', (W.sheet_for('5_1', f), W.sheet_for('191_1', f), W.sheet_for('29_1', f, {}),
                                W.sheet_for('9_9', f)) == ('5_1', '191_0', None, None))
+    check('warps: sheet_for the map picked for a shared sheet, not the other',
+          (W.sheet_for('29_1', f, {'29_0': '29_1'}), W.sheet_for('29_2', f, {'29_0': '29_1'})) == ('29_0', None))
     check('warps: shared_sheet', (W.shared_sheet('29_2', f), W.shared_sheet('191_1', f)) == ('29_0', None))
     real = W.sheet_keys()
     check('warps: the real zonemaps has 153 sheets', len(real) == 153, str(len(real)))

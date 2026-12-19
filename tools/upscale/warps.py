@@ -8,7 +8,8 @@ This reads that file in Python (no luajit needed) and answers:
   sheet_keys()    the <zone>_<map> keys of every sheet, in zone order
   game_keys()     the game maps those sheets are drawn from (G:/test/<key>.png)
   pictures(kept)  the distinct pictures among them (dupes.py's kept keys)
-  sheet_for(k)    the sheet file a game map's upscale installs to
+  sheet_for(k)    the sheet file a game map's upscale installs to (for a
+                  sheet drawn from several, only the one PICKED for it)
   shared_sheet(k) the sheet a game map is only one of the maps of
 """
 
@@ -21,8 +22,9 @@ ZONEMAPS = Path(__file__).resolve().parents[2] / 'lib' / 'zonemaps.lua'
 # Three sheets carry Remapster's name, not the game's, so there is no G:/test
 # original of that name.  Dangruf Wadi's sheet (191_0) is the game's 191_1.
 # Each Riverne site's one sheet (29_0, 30_0) is drawn from two game maps on one
-# grid; which of the two replaces it is still the user's call.
+# grid.  PICKED names the one that replaces it, the user's call (2026-12-19).
 GAME_MAPS = {'191_0': ['191_1'], '29_0': ['29_1', '29_2'], '30_0': ['30_1', '30_2']}
+PICKED = {'29_0': '29_1', '30_0': '30_1'}
 
 _ENTRY = re.compile(r'\["[^"]*"\]\s*=\s*\{\s*id\s*=\s*(\d+)')
 _ZONE = re.compile(r'\bzone\s*=\s*(\d+)')
@@ -96,13 +98,15 @@ def pictures(to_keep, path=ZONEMAPS):
     return {to_keep.get(k, k) for k in game_keys(path)}
 
 
-def sheet_for(game_key, path=ZONEMAPS):
-    """The sheet file key an upscale of this game map installs to, or None."""
+def sheet_for(game_key, path=ZONEMAPS, picked=None):
+    """The sheet file key an upscale of this game map installs to, or None.
+    A sheet drawn from several game maps takes the one picked for it (PICKED)."""
+    picked = PICKED if picked is None else picked
     sheets = set(sheet_keys(path))
     if game_key in sheets:
         return game_key
     for sheet, maps in GAME_MAPS.items():
-        if sheet in sheets and maps == [game_key]:
+        if sheet in sheets and (maps == [game_key] or picked.get(sheet) == game_key):
             return sheet
     return None
 
