@@ -43,10 +43,18 @@ approved at 2x. The old verdict and notes stay in each picture's history. The
 20 that were native 2048 and approved before stay approved. Nothing is
 installed yet.
 
-Next: review on the page (filters "Redone after you turned it down" and "Native
-2K"), then step 5 below (back up, `rejects.py`, `triage.py`,
-`native_queue.py`). Anything turned down goes back into the queue for step 3.
-Then step 6 installs the approved ones. Pick the Riverne maps before that.
+Review, later the same day: of the 46 redos, 42 were approved and 4 turned
+down. 115_0, 118_0 and 119_0 each have a marked spot that should be a square.
+208_1's colour, weathering, texture and shading are too strong. Step 5 has
+been run on that review. The verdicts are in
+`build/review_progress_2026-12-19.json`, taken from Brave's storage, not from
+the page's backup button. `rejected.json` records the 4, and
+`build/native_queue.json` holds just those 4. The 83 approved at 2x have no
+verdict on their native redo yet.
+
+Next: step 3 for the 4 in the queue. Review the 83 (filter "To review"), then
+the 4 redos when they're in. Then step 6 installs the approved ones. Pick the
+Riverne maps before that.
 
 The numbers below are from before the pivot and count every map.
 

@@ -861,6 +861,24 @@
    "on": "2026-12-18",
    "notes": "",
    "marks": []
+  },
+  {
+   "file": "C:\\Users\\dcich\\MapUpscale\\native_2k\\115_0-20261219-143919-238.png",
+   "size": 6291620,
+   "mtime": 1797709188,
+   "at": 1797712220,
+   "on": "2026-12-19",
+   "notes": "",
+   "marks": [
+    {
+     "x": 250,
+     "y": 195,
+     "w": 11,
+     "h": 10,
+     "cat": "other",
+     "text": "this should be a square"
+    }
+   ]
   }
  ],
  "117_0": [
@@ -883,6 +901,24 @@
    "on": "2026-12-18",
    "notes": "",
    "marks": []
+  },
+  {
+   "file": "C:\\Users\\dcich\\MapUpscale\\native_2k\\118_0-20261219-143940-894.png",
+   "size": 6463070,
+   "mtime": 1797709210,
+   "at": 1797712220,
+   "on": "2026-12-19",
+   "notes": "",
+   "marks": [
+    {
+     "x": 156,
+     "y": 228,
+     "w": 10,
+     "h": 10,
+     "cat": "other",
+     "text": "this should be a square"
+    }
+   ]
   }
  ],
  "119_0": [
@@ -894,6 +930,24 @@
    "on": "2026-12-18",
    "notes": "",
    "marks": []
+  },
+  {
+   "file": "C:\\Users\\dcich\\MapUpscale\\native_2k\\119_0-20261219-143948-641.png",
+   "size": 6168325,
+   "mtime": 1797709213,
+   "at": 1797712220,
+   "on": "2026-12-19",
+   "notes": "",
+   "marks": [
+    {
+     "x": 164,
+     "y": 168,
+     "w": 6,
+     "h": 6,
+     "cat": "other",
+     "text": "this should be a square"
+    }
+   ]
   }
  ],
  "126_0": [
@@ -1384,6 +1438,15 @@
    "at": 1797610094,
    "on": "2026-12-18",
    "notes": "map texture and color is light",
+   "marks": []
+  },
+  {
+   "file": "C:/Users/dcich/MapUpscale/native_2k/208_1-20261219-144202-599.png",
+   "size": 7192655,
+   "mtime": 1797709349,
+   "at": 1797712220,
+   "on": "2026-12-19",
+   "notes": "the coloring/weathering/texture/shading on the map is too strong",
    "marks": []
   }
  ],
