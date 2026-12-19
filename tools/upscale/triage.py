@@ -4,9 +4,10 @@ UberMap - the automated first pass over the AI upscales.
     tools/upscale/.venv/Scripts/python -I tools/upscale/triage.py
         [KEY ...] [--src G:/test] [--ai G:/test/ai_2048]
         [--results DIR ...] [--aligned DIR] [--out FILE]
-        [--rejected tools/upscale/rejected.json] [--allow-enlarged] [--jobs N] [--force]
+        [--rejected tools/upscale/rejected.json] [--allow-enlarged] [--every-map] [--jobs N] [--force]
 
-Goes through every distinct picture (dupes.json folds the game's copies of one
+Goes through every distinct picture that a warp lands on (the sheets of
+lib/zonemaps.lua, read by warps.py; dupes.json folds the game's copies of one
 picture into the key that stands for them), and for each:
 
   1. gathers its upscales: <ai>/<key>.png of every copy, and <results>/<key>-*.png
@@ -42,7 +43,9 @@ Writes <out> (default tools/upscale/build/triage.json), read by
 build_review.py (the page then lists one row per picture, the image to judge
 being the one triage kept) and by install.py.  Each upscale's figures are
 kept against its file's size and time, so a rerun only measures what is new.
-Name keys to redo only those; --force measures everything again.
+Name keys to redo only those; --force measures everything again.  The report
+holds only the warp pictures; --every-map covers every picture again, and a
+KEY outside the warp sheets needs it.
 
 Needs Pillow and NumPy.
 """
@@ -61,6 +64,7 @@ import align as AL              # noqa: E402
 import build_review as B        # noqa: E402
 import dupes as D               # noqa: E402
 import native as NV             # noqa: E402
+import warps as W               # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 KEY = re.compile(r'^(-?\d+)_(\d+)$')
@@ -196,6 +200,8 @@ def main():
                     help='put an enlarged redo of a turned-down picture up for review too')
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument('--force', action='store_true', help='measure everything again')
+    ap.add_argument('--every-map', action='store_true',
+                    help="every picture, not only those a warp lands on (lib/zonemaps.lua)")
     a = ap.parse_args()
 
     src, ai, aligned, out = Path(a.src), Path(a.ai), Path(a.aligned), Path(a.out)
@@ -208,17 +214,26 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
 
     keys = sorted((p.stem for p in src.glob('*.png') if KEY.match(p.stem)), key=key_order)
+    all_keys = list(keys)
     to_keep = D.load(a.dupes)
     if not to_keep:
         print(f'(no {a.dupes}: run dupes.py to fold copies of one picture together)')
     same = {}
     for k in keys:
         same.setdefault(to_keep.get(k, k), []).append(k)
+    total = len(same)
+    if not a.every_map:
+        scope = W.pictures(to_keep)
+        same = {p: v for p, v in same.items() if p in scope}
+        keys = [k for p in same for k in same[p]]
+        keys.sort(key=key_order)
     pictures = sorted(same, key=key_order)
     if a.keys:
         want = {to_keep.get(k, k) for k in a.keys}
         unknown = want - set(pictures)
         if unknown:
+            if not a.every_map and not (unknown - {to_keep.get(k, k) for k in all_keys}):
+                sys.exit(f"not a warp picture: {' '.join(sorted(unknown))} (--every-map to include it)")
             sys.exit(f"no game map for: {' '.join(sorted(unknown))}")
     else:
         want = set(pictures)
@@ -277,7 +292,7 @@ def main():
     pics = {}
     for pic in pictures:
         if pic not in want:
-            if pic in old_pics:
+            if pic in old_pics and (a.every_map or pic in same):
                 pics[pic] = old_pics[pic]
             continue
         cs = [measured[str(f)] for k in same[pic] for f in cands[k]
@@ -308,6 +323,7 @@ def main():
 
     keep_files = {str(f) for k in keys for f in cands[k]} | {str(f) for fs in turned.values() for f in fs}
     report = {'time': time.strftime('%Y-%m-%d %H:%M'), 'version': VERSION,
+              'scope': 'every map' if a.every_map else 'warps',
               'src': str(src).replace('\\', '/'), 'ai': str(ai).replace('\\', '/'),
               'results': [str(d).replace('\\', '/') for d in a.results],
               'aligned': str(aligned).replace('\\', '/'),
@@ -318,7 +334,8 @@ def main():
     counts = {}
     for p in pics.values():
         counts[p['verdict']] = counts.get(p['verdict'], 0) + 1
-    print(f"{len(pics)} pictures ({len(keys)} game maps): " +
+    what = f'{len(pics)} pictures' if a.every_map else f'{len(pics)} warp pictures ({total} in all)'
+    print(f"{what}, {len(keys)} game maps: " +
           ', '.join(f'{counts.get(v, 0)} {v}' for v in ('pass', 'aligned', 'review', 'waiting')))
     if turned:
         n = sum(len(v) for v in turned.values())

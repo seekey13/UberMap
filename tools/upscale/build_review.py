@@ -3,7 +3,7 @@ UberMap - the AI upscale review page.
 
     tools/upscale/.venv/Scripts/python -I tools/upscale/build_review.py
         [--src G:/test] [--ai G:/test/ai_2048] [--out tools/upscale/build/review]
-        [--triage tools/upscale/build/triage.json] [--jobs N]
+        [--triage tools/upscale/build/triage.json] [--every-map] [--jobs N]
 
 Pairs each of the game's maps in --src (<zone>_<map>.png, as tools/vector/dump.lua
 writes them) with its AI upscale in --ai, measures how far the upscale strays
@@ -25,11 +25,11 @@ triage kept, before any rescaling).  When a picture shows another upscale, the
 page files the old verdict, notes and marks under "Earlier upscales" and lists
 the picture to review again.
 
-"In UberMap" means a sheet the --baseline ref (main) ships art for: read from
-git rather than assets/zones, which gains upscales UberMap does not draw yet as
-tools/upscale/install.py installs them.  tools/upscale/installed.json, which
-install.py keeps, says which upscales are in the addon and whether Grok has
-redone one since.
+The page lists only the pictures a warp lands on (the sheets of
+lib/zonemaps.lua, read by warps.py); --every-map lists every picture.  "In
+UberMap" means a picture one of those sheets is drawn from.
+tools/upscale/installed.json, which install.py keeps, says which upscales are
+in the addon and whether Grok has redone one since.
 
 The measures, at the game map's own size (the upscale reduced to it by box
 averaging, both lightly blurred so dither and block noise do not count):
@@ -69,6 +69,8 @@ from PIL import Image, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import align as AL                              # noqa: E402  (where the ruler's lines lie)
+import dupes as D                               # noqa: E402
+import warps as W                               # noqa: E402
 from native import NATIVE_DB                   # noqa: E402  (native 2048, or enlarged)
 
 HERE = Path(__file__).resolve().parent
@@ -516,8 +518,9 @@ def main():
     ap.add_argument('--src', default='G:/test', help="the game's maps, <zone>_<map>.png")
     ap.add_argument('--ai', default='G:/test/ai_2048', help='their AI upscales, same names')
     ap.add_argument('--out', default=str(HERE / 'build' / 'review'))
-    ap.add_argument('--baseline', default='main',
-                    help="the git ref whose assets/zones lists the sheets UberMap draws (default main)")
+    ap.add_argument('--every-map', action='store_true',
+                    help='list every picture, not only those a warp lands on')
+    ap.add_argument('--dupes', default=str(D.DEFAULT))
     ap.add_argument('--triage', default=str(HERE / 'build' / 'triage.json'),
                     help="triage.py's verdicts: one row per picture, judged on the image triage kept")
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 1))
@@ -531,7 +534,8 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     names = zone_names()
     grok = grok_log(ai_dir)
-    used = baseline_sheets(a.baseline)
+    used = W.game_keys()
+    scope = None if a.every_map else W.pictures(D.load(a.dupes))
     man_p = HERE / 'installed.json'
     installed = json.loads(man_p.read_text(encoding='utf-8')) if man_p.exists() else {}
 
@@ -574,6 +578,8 @@ def main():
     for k in keys:
         if pics is not None and k not in pics:
             continue                            # a copy of another picture: listed under it
+        if scope is not None and k not in (scope if pics is not None else used):
+            continue                            # not a warp picture
         zid, mid = (int(v) for v in k.split('_'))
         sp, apath = src_dir / f'{k}.png', ai_dir / f'{k}.png'
         has_ai = apath.exists() and k in sig

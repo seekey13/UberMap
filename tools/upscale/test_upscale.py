@@ -40,6 +40,7 @@ import dupes as D               # noqa: E402
 import native as NV             # noqa: E402
 import rejects as RJ            # noqa: E402
 import triage as T              # noqa: E402
+import warps as W               # noqa: E402
 
 FAILED = []
 
@@ -220,6 +221,43 @@ def test_native(tmp):
     check('native: an enlarged pass beats a native fail', min([pe, fn], key=T.rank) is pe)
 
 
+FIXTURE = """--[[ notes { with braces } and -- dashes
+  sheets = { { map = 99 } }
+--]]
+return {
+    zones = {
+        -- ["Ghost"] = { id = 7, sheets = { { map = 0 } } },
+        ["Ru'Aun Gardens"] = { id = 130, start = 2, sheets = {
+            { map = 0 },
+            { zone = 15, map = 1, name = 'Abyssea - Konschtat' },   -- trailing { comment
+            { map = 3 },
+        } },
+        ["Dangruf Wadi"] = { id = 191, sheets = { { map = 0 } } },
+        ["Riverne - Site B01"] = { id = 29, sheets = { { map = 0 } } },
+        ["Two"] = { id = 5, sheets = { { map = 1 }, { zone = 130, map = 0, name = 'Again' } } },
+    },
+}
+"""
+
+
+def test_warps(tmp):
+    f = tmp / 'zonemaps.lua'
+    f.write_text(FIXTURE, encoding='utf-8')
+    keys = W.sheet_keys(f)
+    check('warps: sheet keys, zone order, zone override, no comments',
+          keys == ['5_1', '15_1', '29_0', '130_0', '130_3', '191_0'], str(keys))
+    check('warps: game keys alias the Remapster-named sheets',
+          W.game_keys(f) == {'5_1', '15_1', '29_1', '29_2', '130_0', '130_3', '191_1'}, str(sorted(W.game_keys(f))))
+    check('warps: pictures fold copies',
+          W.pictures({'5_1': '4_1', '130_3': '130_3'}, f) == {'4_1', '15_1', '29_1', '29_2', '130_0', '130_3', '191_1'})
+    check('warps: sheet_for', (W.sheet_for('5_1', f), W.sheet_for('191_1', f), W.sheet_for('29_1', f),
+                               W.sheet_for('9_9', f)) == ('5_1', '191_0', None, None))
+    check('warps: shared_sheet', (W.shared_sheet('29_2', f), W.shared_sheet('191_1', f)) == ('29_0', None))
+    real = W.sheet_keys()
+    check('warps: the real zonemaps has 153 sheets', len(real) == 153, str(len(real)))
+    check('warps: the real keys include the odd ones', all(k in real for k in ('15_0', '238_1', '238_2', '191_0')))
+
+
 def main():
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -228,6 +266,7 @@ def main():
         test_dupes(tmp)
         test_rejects(tmp)
         test_native(tmp)
+        test_warps(tmp)
     print(f"\n{'all passed' if not FAILED else f'{len(FAILED)} failed: ' + ', '.join(FAILED)}")
     sys.exit(1 if FAILED else 0)
 

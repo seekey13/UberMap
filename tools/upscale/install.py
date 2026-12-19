@@ -21,6 +21,17 @@ triage verdict; --passed adds only the pictures triage passed or aligned. A
 picture whose upscales the review turned down (rejected.json) and that has no
 redo yet is skipped: there is nothing to install for it.
 
+Warp sheets only. By default an upscale is installed only to the sheet files a
+warp lands on (lib/zonemaps.lua, read by warps.py): for each member of a
+picture's group, the sheet its map is (warps.sheet_for), written under that
+sheet's key. So the upscale of the game's 191_1 is installed as 191_0 and
+replaces the Remapster file, and its manifest entry is 191_0. A member with no
+sheet is not written; a picture with no sheet at all is skipped ("not a warp
+sheet"), and so is one of the maps a sheet is drawn from with others (29_1,
+29_2: sheet 29_0, 30_1, 30_2: sheet 30_0), until the user picks one.
+--every-map writes every group member under its own key, as before, and
+--passed then considers every picture.
+
 Each AI file (2048x2048 RGB PNG) is reduced to 256 colours and
 recompressed with oxipng exactly as the Remapster art was, then written to
 <zones>/<key>.png, replacing a file of that name. Every install is recorded in
@@ -33,6 +44,9 @@ the last 5 seconds is skipped as unfinished.
 Options:
   --feedback FILE   read approved keys from a saved review page (repeatable)
   --passed          also install every picture triage passed or aligned
+                    (warp pictures only, unless --every-map)
+  --every-map       install to every group member under its own key, not only
+                    to warp sheets
   --triage FILE     triage.json (default <addon>/tools/upscale/build/triage.json;
                     ignored if the default file is missing)
   --no-triage       do not read triage.json
@@ -65,6 +79,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dupes as D  # noqa: E402
+import warps as W  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 TRIAGE = ROOT / 'tools' / 'upscale' / 'build' / 'triage.json'
@@ -213,6 +228,7 @@ def main():
     ap.add_argument('keys', nargs='*')
     ap.add_argument('--feedback', action='append', default=[])
     ap.add_argument('--passed', action='store_true')
+    ap.add_argument('--every-map', action='store_true')
     ap.add_argument('--triage')
     ap.add_argument('--no-triage', action='store_true')
     ap.add_argument('--dupes', default=str(D.DEFAULT))
@@ -291,7 +307,10 @@ def main():
     pics = sorted({group(k)[0] for k in keys}, key=key_order)
     from_passed = []
     if a.passed:
+        in_scope = None if a.every_map else W.pictures(kept)
         for p, rec in triage.items():
+            if in_scope is not None and group(p)[0] not in in_scope:
+                continue
             if rec.get('verdict') in ('pass', 'aligned') and p not in pics:
                 from_passed.append(group(p)[0])
         from_passed = sorted(set(from_passed) - set(pics), key=key_order)
@@ -312,8 +331,23 @@ def main():
 
     todo, skipped = [], []     # todo: (picture, dests, source)
     for pic in pics:
-        dests = group(pic)[1]
-        src = find_source(pic, dests)
+        members = group(pic)[1]
+        dests = members
+        if not a.every_map:
+            dests = []
+            for m in members:
+                d = W.sheet_for(m)
+                if d and d not in dests:
+                    dests.append(d)
+            if not dests:
+                shared = next((W.shared_sheet(m) for m in members if W.shared_sheet(m)), None)
+                if shared:
+                    skipped.append((pic, 'sheet %s is drawn from %s: pick one' % (
+                        shared, ' and '.join(W.GAME_MAPS[shared]))))
+                else:
+                    skipped.append((pic, 'not a warp sheet'))
+                continue
+        src = find_source(pic, members)
         if src is None:
             skipped.append((pic, 'turned down in review, waiting for a redo'))
             continue

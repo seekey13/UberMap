@@ -8,6 +8,29 @@ was approved.
 Run everything from the addon's folder (`UberMap/`) with the upscale venv:
 `tools/upscale/.venv/Scripts/python -I tools/upscale/<script>.py`.
 `G:\test` is read only: nothing may write, rename or delete anything there.
+The one exception is `G:\test\not_warp_upscales`, the archive the user asked
+for on 2026-12-19.
+
+## Scope: warp sheets only (2026-12-19)
+
+The tools now cover only the sheets in `lib/zonemaps.lua`, the ones a warp
+lands on (`warps.py` reads it): 153 sheets, 155 game maps, 149 pictures.
+`triage.py`, `native_queue.py`, `build_review.py` and `install.py` all take
+`--every-map` to bring the rest back. A key outside the scope is refused by
+`triage.py` without it.
+
+The upscales of maps no warp lands on were archived to
+`G:\test\not_warp_upscales`.
+
+Three sheets carry Remapster's name, not the game's, so `G:\test` has no
+original of that name:
+
+- `191_0` (Dangruf Wadi) is the game's `191_1`; its upscale installs as `191_0`.
+- `29_0` and `30_0` (the Riverne sites) are each drawn from two game maps
+  (`29_1`, `29_2` and `30_1`, `30_2`) on one grid. Which of the two replaces
+  the sheet is the user's call; `install.py` skips both until then.
+
+The numbers below are from before the pivot and count every map.
 
 ## Where it stopped
 
@@ -58,9 +81,10 @@ A prompt is only a request, so the checks are now in code, on the pixels:
        tools/upscale/.venv/Scripts/python -I tools/upscale/triage.py
        tools/upscale/.venv/Scripts/python -I tools/upscale/native_queue.py
 
-   On 2026-12-18 the queue had 518 pictures: first the 154 turned down, with
-   the review's notes, then the 364 enlarged ones. Within each group, sheets
-   UberMap draws come first.
+   On 2026-12-19, scoped to the warp sheets, the queue had 129 pictures:
+   first the 46 turned down, with the review's notes, then the 83 enlarged
+   ones. Within each group, pictures failing the checks come first. (Across
+   every map it was 518 on 2026-12-18.)
 
 2. **Try one map** to confirm the credit is back and the output is native:
 
@@ -69,7 +93,13 @@ A prompt is only a request, so the checks are now in code, on the pixels:
    You want a `published 4_1 ...` line and `native=2048x2048 db=` around -10.
    `STOPPED: out of Grok API credit (HTTP 402)` means the credit isn't back
    yet. `STOPPED: API returned ..., not native 2048` means the API stopped
-   giving 2K: don't continue.
+   giving 2K: don't continue. `STOPPED: auth 403 ... bad-credentials` means
+   the Grok CLI's saved login (`~/.grok/auth.json`, which redo.py borrows)
+   has gone stale. Running the CLI renews it, for example
+   `~/.claude/bin/grok-bridge check`. Then try again; a 403 spends no credit.
+
+   Done on 2026-12-19: 4_1 came back native on the first request (-10.11 dB,
+   check.py PASS, texture 0.91), after one 403 that the CLI's renewal fixed.
 
 3. **Run batches.** Each run picks up where the last stopped (from
    `~/MapUpscale/native_2k/redo_log.jsonl`) and stops itself when the credit
