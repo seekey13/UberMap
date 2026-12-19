@@ -303,7 +303,8 @@ const redoneAfter = m => !!m.ai && !stateOf(m) && pastOf(m).some(p => p.verdict 
 // another, the verdict, notes and marks move to e.past and it is to review again.
 // A verdict from before verdicts named their upscale is taken to be about the one
 // shown now, unless it is "needs work" and rejected.json says that upscale was
-// turned down (so what is shown now is a redo).
+// turned down (so what is shown now is a redo) and none of its marks were made on
+// the upscale shown now (a mark used to give "needs work" without naming it).
 function archive() {
   let moved = 0;
   for (const m of MAPS) {
@@ -311,7 +312,8 @@ function archive() {
     if (!e || !up) continue;
     const said = e.verdict || (e.notes || '').trim() || (e.marks || []).length;
     if (!said) continue;
-    const stale = e.on ? e.on !== up : e.verdict === 'changes' && !!(m.rej && m.rej.length);
+    const markedNow = !!m.aiv && (e.marks || []).some(k => k.ver === m.aiv);
+    const stale = e.on ? e.on !== up : e.verdict === 'changes' && !!(m.rej && m.rej.length) && !markedNow;
     if (!stale) { if (e.verdict && !e.on) e.on = up; continue; }
     e.past = (e.past || []).concat([{ verdict: e.verdict || '', notes: e.notes || '', marks: e.marks || [],
       on: e.on || m.rej[m.rej.length - 1].file, until: BUILD.time || '' }]);
@@ -559,7 +561,7 @@ function addMark(m) {
   Object.assign(m, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cat: '', text: '', ver: M().aiv || 0 });
   e.marks.push(m);
   // a mark is a mistake: a map with one needs work, unless already judged
-  if (!e.verdict) e.verdict = 'changes';
+  if (!e.verdict) { e.verdict = 'changes'; e.on = upOf(M()); }
   save();
   sel = m.id;
   renderMarks(); cards(); verdictButtons();
