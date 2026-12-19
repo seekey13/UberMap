@@ -76,9 +76,15 @@ turned down, and the page takes the pick's verdict as given (once, so a later
 change on the page stands). 117_0 lost its approval in that session (perhaps
 a click on Approve, which clears an approval); it's to judge again.
 
-Next: review 79_4, 208_1 and 117_0 (filter "Redone after you turned it
-down"); the other 146 are approved. Then step 6 installs the approved ones. Pick the Riverne
-maps before that.
+Fourth look (`build/review_progress_2026-12-19d.json`): 79_4, 208_1 and 117_0
+approved. **All 149 warp pictures are approved**, each on the upscale the page
+shows. `build/approved_2026-12-19.txt` lists them in the page's feedback
+format. `install.py --feedback build/approved_2026-12-19.txt --dry-run` would
+install 145 pictures to 151 files and skip the Riverne maps 29_1, 29_2, 30_1
+and 30_2, since each site's sheet is drawn from two of them.
+
+Next: the user picks which game map stands for Riverne Site B01 (`29_0`: 29_1
+or 29_2) and Site A01 (`30_0`: 30_1 or 30_2). Then step 6 installs.
 
 The numbers below are from before the pivot and count every map.
 
