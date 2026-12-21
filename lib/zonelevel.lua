@@ -44,7 +44,9 @@ end
 * optional "lv"/"lvl"/"level" prefix is for people who expect to have to say so.
 * A trailing dash is just a range being typed ("20-" is 20 until the upper end
 * arrives) and a reversed range is swapped rather than rejected, so neither
-* makes the map flicker back to "no match" mid-keystroke.  A bare prefix means
+* makes the map flicker back to "no match" mid-keystroke.  For the same reason a
+* range's top end past MAX is read as MAX, so "20-100" is 20 and up; its bottom
+* end still has to be a level, so "100-120" stays a name.  A bare prefix means
 * your own level, which is only known when mine is a whole number in range.
 --]]
 function M.parse(q, mine)
@@ -77,6 +79,9 @@ function M.parse(q, mine)
     local hi = lo;
     if (b ~= nil) then
         hi = level_of(b);
+        if (hi == nil and tonumber(b) > M.MAX) then
+            hi = M.MAX;
+        end
         if (hi == nil) then
             return nil;
         end
