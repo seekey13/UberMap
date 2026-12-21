@@ -514,6 +514,14 @@ local default_settings = T{
     -- way: the scaling is done as the texture is created, so the player picks
     -- and the art is shipped as its makers published it.
     zone_full = true,
+    -- Each zone's mob levels on a line under its name on the world map, e.g.
+    -- 'Lv 16-24'.  On by default: picking where to level is half of what the
+    -- map is for.  Off gives back a map that looks the way it always did.
+    levels    = true,
+    -- That line tinted from the player's own level the way /check tints a
+    -- mob, Too Weak grey through Incredibly Tough red.  Off by default, so the
+    -- line wears the map's own text colours until asked not to.
+    level_con = false,
 };
 -- Loaded from a copy of the defaults, because the library hands its own default
 -- table back for a key the file has no entry for: without the copy the first
@@ -1306,6 +1314,11 @@ local function poll_near(now)
     ui.ring     = ring_step(ui.ring_bag ~= nil, ring_worn(),
                             now - ui.ring_at < RING_EQUIP_WAIT);
     local player = AshitaCore:GetMemoryManager():GetPlayer();
+    -- What Color By Your Level and a bare 'lv' in the search box go by: the
+    -- level the main job stands at now, a level sync or a cap included, since
+    -- that is the level the mobs will be fought at.  Zero while the game has
+    -- none to give, which both read as no level at all.
+    ui.my_lvl = (player ~= nil) and player:GetMainJobLevel() or 0;
     ui.orders = false;
     for _, id in ipairs(unlocks.ORDERS) do
         ui.orders = ui.orders or (player ~= nil and player:HasKeyItem(id));
@@ -1376,6 +1389,59 @@ local function group_warps_lit(name)
 end
 
 --[[
+* Zone levels: the level bands of each zone's mobs, out of lib/levels.lua, which
+* tools/levels.lua writes from the server's own mob tables.  Drawn on a line
+* under a zone point's name while Zone Levels is on, taken by the search box as
+* '30', 'lv 30' or '20-25', and tinted from the player's level the way /check
+* tints a mob while Color By Your Level is on.  lib/zonelevel.lua holds the
+* rules; this holds the data, the colours and the drawing.
+*
+* One table rather than a local apiece, for the reason SCALE is one: the chunk
+* is at Lua's 200-local ceiling.
+--]]
+local LEVELS = {
+    lib   = require('lib.zonelevel'),
+    -- The line's size against the zone names': a step down, so the name above
+    -- it is still what reads first.
+    SCALE = 0.85,
+    -- /check rank -> the colour its band is drawn in, ABGR, in the order
+    -- zonelevel.CON runs: Too Weak grey, the three easy ranks in blues from
+    -- dull to bright, Even Match white, then Tough yellow, Very Tough orange
+    -- and Incredibly Tough red.
+    CON   = { 0xFFA0A0A0, 0xFFB58B6E, 0xFFFF8F4A, 0xFFFFD58A,
+              0xFFFFFFFF, 0xFF4AE2FF, 0xFF3C9AFF, 0xFF4A4AFF },
+    -- While tinting, the 'Lv' and the comma between bands are drawn in a quiet
+    -- grey, and everything on the line is stamped dark rather than in the
+    -- outline picker's colour: white and yellow vanish into the default light
+    -- stamp, and a light stamp is what the parchment already is.
+    PLAIN = 0xFFD8D8D8,
+    STAMP = 0xC0000000,
+    q     = false,  -- search text the parse below was made for
+};
+do
+    local ok, data = pcall(require, 'lib.levels');
+    if (not ok or type(data) ~= 'table' or type(data.zones) ~= 'table') then
+        print(chat.header(addon.name):append(chat.error(
+            ('Failed to load lib/levels.lua: zone levels are off (%s)'):fmt(tostring(data)))));
+        data = { zones = { } };
+    end
+    LEVELS.data = data;
+end
+
+--[[
+* The levels the search box names, as lo, hi, or nil while it holds a name.
+* Parsed once per change of the text or of the player's level -- a bare 'lv'
+* means the latter -- rather than per marker per frame.
+--]]
+function LEVELS.query(q)
+    if (LEVELS.q ~= q or LEVELS.mine ~= ui.my_lvl) then
+        LEVELS.q, LEVELS.mine = q, ui.my_lvl;
+        LEVELS.lo, LEVELS.hi = LEVELS.lib.parse(q, ui.my_lvl);
+    end
+    return LEVELS.lo, LEVELS.hi;
+end
+
+--[[
 * True while a label answers the search box, exactly or near enough: see
 * lib/fuzzy.lua for how far out a query of a given length is allowed to be, so
 * a misspelling still lands on what was meant.
@@ -1405,6 +1471,11 @@ end
 
 -- Points the cache at q and answers whether spelling is being forgiven for it.
 local function search_prep(q)
+    -- A level is matched against the data rather than spelled, so there is
+    -- nothing to forgive and nothing to scan for.
+    if (LEVELS.query(q) ~= nil) then
+        return false;
+    end
     if (search_cache.q ~= q) then
         local fuzzy = true;
         for _, ic in ipairs(ICONS) do
@@ -1419,6 +1490,15 @@ local function search_prep(q)
 end
 
 local function label_hit(label, q)
+    -- A level query answers for the zones whose mobs span it, and a label with
+    -- no levels -- a town, an arena, a region marker -- never does.  Everything
+    -- that asks a label about the search comes through here, so the region
+    -- markers, the fading and the framing all follow a level the way they
+    -- follow a name.
+    local lo, hi = LEVELS.query(q);
+    if (lo ~= nil) then
+        return LEVELS.lib.hit(LEVELS.data.zones[label], lo, hi);
+    end
     local fuzzy = search_prep(q);
     local hit = search_cache.hits[label];
     if (hit == nil) then
@@ -2336,11 +2416,12 @@ end
 *
 * The scale is set around the measurement and put straight back: it is a window
 * property, so leaving it on would take every widget on the toolbar with it.
+* 'scale' measures at another size than the map's, for text drawn at one.
 --]]
-local function text_size(text)
+local function text_size(text, scale)
     local face = FONT_PX.face();
     if (face) then imgui.PushFont(face); end
-    imgui.SetWindowFontScale(ui.font_scale);
+    imgui.SetWindowFontScale(scale or ui.font_scale);
     local w, h = imgui.CalcTextSize(text);
     imgui.SetWindowFontScale(1.0);
     if (face) then imgui.PopFont(); end
@@ -2356,8 +2437,12 @@ end
 * A plate goes down first when the background picker has any alpha at all.
 * Skipped outright when it has none, which is the default: the size of it costs
 * a CalcTextSize, and every label on the map comes through here every frame.
+*
+* 'col' and 'stamp', packed, stand in for the pickers' text and outline colours
+* when given, for text that carries a colour of its own; the caller fades them
+* for 'dim' itself.
 --]]
-local function outlined_text(dl, x, y, text, dim, scale)
+local function outlined_text(dl, x, y, text, dim, scale, col, stamp)
     -- The face and the scale both reach the draw list as well as the widgets,
     -- so they wrap the stamps and the plate as much as the text itself, and are
     -- put back before anything else on the window is drawn.
@@ -2376,18 +2461,93 @@ local function outlined_text(dl, x, y, text, dim, scale)
                          { x + tw + bold + BG_PAD, y + th + BG_PAD },
                          bg, 0, ImDrawCornerFlags_All);
     end
-    local stamp = dim and COL_STAMP_DIM or COL_STAMP;
+    stamp = stamp or (dim and COL_STAMP_DIM or COL_STAMP);
     for _, o in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do
         for b = 0, bold do
             dl:AddText({ x + b + o[1], y + o[2] }, stamp, text);
         end
     end
-    local col = dim and COL_TEXT_DIM or COL_TEXT;
+    col = col or (dim and COL_TEXT_DIM or COL_TEXT);
     for b = 0, bold do
         dl:AddText({ x + b, y }, col, text);
     end
     imgui.SetWindowFontScale(1.0);
     if (face) then imgui.PopFont(); end
+end
+
+-- A packed colour at DIM_ALPHA of its own alpha while 'dim', the way the
+-- pickers' _DIM words are made.
+function LEVELS.fade(c, dim)
+    if (not dim) then
+        return c;
+    end
+    local a = math.floor(c / 0x1000000);
+    return math.floor(a * DIM_ALPHA + 0.5) * 0x1000000 + c % 0x1000000;
+end
+
+--[[
+* The text of a zone's bands, or of one band, made once and kept: the data never
+* changes, and the line is drawn for every marker every frame.  Keyed by the
+* table itself, so a zone's line and each of its bands are kept apart.
+--]]
+LEVELS.texts = { };
+function LEVELS.str(t, make)
+    local s = LEVELS.texts[t];
+    if (s == nil) then
+        s = make(t);
+        LEVELS.texts[t] = s;
+    end
+    return s;
+end
+
+--[[
+* The level line under a zone point, its top at y and centred on cx; nothing
+* for a label with no levels.  In the map's own text colours, or, with Color By
+* Your Level on and a level to go by, each band in the colour /check would give
+* its mob nearest that level -- so the two bands of a zone whose later mobs sit
+* far above its first can read differently, which is what they are there for.
+*
+* The tinted line goes down a piece at a time, measured first so it is centred
+* as a whole.  Walked twice over the bands rather than built into a list of
+* pieces, which would be a handful of tables per marker per frame.
+--]]
+function LEVELS.draw(dl, cx, y, label, dim)
+    local bands = LEVELS.data.zones[label];
+    if (bands == nil) then
+        return;
+    end
+    local lib, exp = LEVELS.lib, LEVELS.data.exp;
+    local scale = ui.font_scale * LEVELS.SCALE;
+    local my = (cfg.level_con and exp ~= nil) and ui.my_lvl or nil;
+    if (my == nil or lib.band_con(exp, my, bands[1]) == nil) then
+        local text = LEVELS.str(bands, lib.text);
+        local tw = text_size(text, scale);
+        outlined_text(dl, cx - tw / 2, y, text, dim, scale);
+        return;
+    end
+
+    local stamp = LEVELS.fade(LEVELS.STAMP, dim);
+    local plain = LEVELS.fade(LEVELS.PLAIN, dim);
+    local lv_w  = text_size('Lv ', scale);
+    local sep_w = text_size(', ', scale);
+    local w = lv_w;
+    for i, b in ipairs(bands) do
+        w = w + text_size(LEVELS.str(b, lib.band_text), scale) + ((i > 1) and sep_w or 0);
+    end
+    local x = cx - w / 2;
+    outlined_text(dl, x, y, 'Lv ', dim, scale, plain, stamp);
+    x = x + lv_w;
+    for i, b in ipairs(bands) do
+        if (i > 1) then
+            outlined_text(dl, x, y, ', ', dim, scale, plain, stamp);
+            x = x + sep_w;
+        end
+        local text = LEVELS.str(b, lib.band_text);
+        local rank = lib.band_con(exp, my, b);
+        outlined_text(dl, x, y, text, dim, scale,
+                      LEVELS.fade(LEVELS.CON[rank] or LEVELS.PLAIN, dim), stamp);
+        x = x + text_size(text, scale);
+    end
 end
 
 --[[
@@ -2606,6 +2766,11 @@ local function draw_icons(origin_x, origin_y, view_w, view_h, over_map)
                     local tw, th = text_size(ic.label);
                     outlined_text(dl, cx - tw / 2, cy - grow - th - LABEL_GAP,
                                   ic.label, dim);
+                    -- The name sits above the icon, so its levels go under
+                    -- it, where nothing else is drawn.
+                    if (cfg.levels) then
+                        LEVELS.draw(dl, cx, cy + grow + LABEL_GAP, ic.label, dim);
+                    end
                 end
             end
         end
@@ -5404,7 +5569,11 @@ local function draw_map(view_w, view_h)
                              { 'Hide Uberwarp Chat',
                                { cfg.quiet }, 'quiet' },
                              { 'Full Size Zone Maps',
-                               { cfg.zone_full }, 'zone_full' } };
+                               { cfg.zone_full }, 'zone_full' },
+                             { 'Zone Levels',
+                               { cfg.levels }, 'levels' },
+                             { 'Color By Your Level',
+                               { cfg.level_con }, 'level_con' } };
             -- Every slider: the name it is drawn under, the box it edits, the
             -- cfg key it writes, its bounds, the step a drag lands on, and the
             -- unit after its value.  Size is one of them rather than a case of
