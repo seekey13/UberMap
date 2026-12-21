@@ -254,12 +254,6 @@ The Multisend gate, your favorites, the six toggles and everything on the config
 
 - Thorny — [Uberwarp](https://github.com/ThornyFFXI/Uberwarp) and
   [Multisend](https://github.com/ThornyFFXI/Multisend)
-- The [FFXI Remapster Project](https://remapster.com/) — the zone map art,
-  adapted from [remapster_maps](https://github.com/AkadenTK/remapster_maps)
-  (reduced to 256 colours), under
-  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). UberMap is
-  not affiliated with or endorsed by Remapster; see
-  [assets/zones/NOTICE.md](assets/zones/NOTICE.md)
 - Tai — the idea for the widget's [Cancel button](#cancel-button) and
   [Group by zone](#group-by-zone)
 

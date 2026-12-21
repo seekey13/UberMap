@@ -231,27 +231,23 @@ def notice_block(manifest):
     w = n - r - g
     one = n == 1
     if one:
-        head = ('This file is neither Remapster\'s nor the game\'s map as the '
-                'game ships it. It is an AI upscale')
-        who = 'It is'
+        head, was, who = 'This file is an AI upscale', 'It was', 'It is'
     else:
-        head = ('These %d files are neither Remapster\'s nor the game\'s maps '
-                'as the game ships them. Each is an AI upscale' % n)
-        who = 'They are'
-    tail_w = ('%d is a map UberMap does not draw yet' if w == 1 else
-              '%d are maps UberMap does not draw yet') % w
+        head = 'These %d files are each an AI upscale' % n
+        was, who = 'Each was', 'They are'
+    tail_w = ('; %d is a map UberMap does not draw yet' if w == 1 else
+              '; %d are maps UberMap does not draw yet') % w if w else ''
     prose = (
         head + ' of the game\'s own map, drawn with Grok (xAI) image '
         'generation, enlarged to 2048×2048 with Lanczos where Grok drew it '
-        'smaller, and approved by eye against the original, then given a '
-        'see-through torn edge where the game\'s map is black, reduced to '
-        '256 colours and recompressed with oxipng the same '
-        'way as the Remapster art. ' + who + ' **not** under CC BY-SA. Where '
-        'a file of the same name is listed above, the upscale has replaced '
-        'it: %d replace%s Remapster\'s art, %d replace%s the game\'s 512 px '
-        'maps, and %s.' % (r, 's' if r == 1 else '', g, 's' if g == 1 else '',
-                          tail_w))
-    wrapped = textwrap.fill(prose, 78)
+        'smaller, and approved by eye against the original. ' + was + ' then '
+        'given a see-through torn edge where the game\'s map is black, '
+        'reduced to 256 colours (Pillow\'s fast octree quantizer, with '
+        'Floyd–Steinberg dithering) and recompressed losslessly with oxipng. '
+        + who + ' **not** under CC BY-SA. Of these, %d took the place of '
+        'Remapster\'s art and %d of the game\'s 512 px maps%s.'
+        % (r, g, tail_w))
+    wrapped = textwrap.fill(prose, 78, break_on_hyphens=False)
     names = textwrap.fill(', '.join('`%s`' % k for k in keys), 78)
     return '%s\n## AI upscales\n\n%s\n\n%s\n%s\n' % (START, wrapped, names, END)
 
