@@ -68,6 +68,14 @@ local user32 = try_load('user32');
 * already has queued makes this a no-op: ImGui drops a button event that
 * repeats the last one queued for that button.
 *
+* Only a press outside ImGui's windows is asked about.  One on a window --
+* the map, a panel, anyone's -- VanaCore's mouse hook swallows before Windows
+* records it and hands to ImGui itself, so GetAsyncKeyState reads that button
+* as up for as long as it is held.  Letting go of it here ended every drag on
+* its first frame.  io.WantCaptureMouse is ImGui's word for which it is: true
+* while the button held was pressed on one of its windows, false while it is
+* one pressed outside them.
+*
 * Asked only of the buttons ImGui has down, which outside a press is none.
 --]]
 local unstick_mouse;
@@ -82,6 +90,10 @@ do
         local io, swap = nil, nil;
         for b = 0, 4 do
             if (imgui.IsMouseDown(b)) then
+                io = io or imgui.GetIO();
+                if (io.WantCaptureMouse) then
+                    return;
+                end
                 -- GetAsyncKeyState reads the physical buttons, so with them
                 -- swapped in Windows the logical left is the physical right.
                 if (swap == nil) then
@@ -89,7 +101,6 @@ do
                 end
                 local vk = VK[(swap and b < 2) and (1 - b) or b];
                 if (bit.band(user32.GetAsyncKeyState(vk), 0x8000) == 0) then
-                    io = io or imgui.GetIO();
                     io:AddMouseButtonEvent(b, false);
                 end
             end
