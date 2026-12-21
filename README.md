@@ -12,7 +12,7 @@ Drop the `UberMap` folder into `Ashita/addons/`, then `/addon load ubermap`.
 | --- | --- |
 | `/ubermap`, `/um` | Toggle the map |
 | `/ubermap edit` | Toggle the point editor |
-| `/ubermap config` | Toggle the config panel (also the cog, top right of the map): map font, bold and size, the four scales, text, outline and background colours, and ten switches |
+| `/ubermap config` | Toggle the config panel (also the cog, top right of the map): map font, bold and size, the four scales, text, outline and background colours, and eleven switches |
 
 ## The map
 
@@ -111,11 +111,40 @@ Typing a level into the search box keeps the zones whose mobs are at that level 
 
 The ranges are approximate: they come from the server's own mob data, not from a leveling guide. `luajit tools/levels.lua` (any Lua 5.1+ will do), run from the addon's folder in a git checkout, writes `lib/levels.lua` from the server's `sql/mob_groups.sql`, `mob_spawn_points.sql`, `mob_pools.sql` and `exp_table.sql`. It counts only mobs that respawn on their own: notorious monsters, lottery, windowed and scripted spawns, fished, called, battlefield and event mobs, and anything above level 99 are left out. Each spawn point is weighted by the levels its mob can be. A zone's levels are split into ranges wherever 4 or more levels in a row have no mobs. A range with under a tenth of the zone's mobs is dropped, and at most the two biggest are kept, each trimmed to its middle 80%. The server's files are looked for in `catseyexi` beside `catseyexi-client`, and `--server` names another folder. `--dry` lists the ranges without writing. A range the data gets wrong is corrected in the script's `FIXES` table.
 
+## Vendors
+
+Every shop NPC on the server is a small coloured point on its zone map, under the warp markers. The colour says what the vendor mostly sells:
+
+| Colour | Sells |
+| --- | --- |
+| Red | Weapons |
+| Blue | Armor |
+| Violet | Magic: spell scrolls, songs, ninjutsu, dice |
+| Green | Items: medicine, ammunition, ninja tools, fishing gear, pet and automaton items |
+| Orange | Food |
+| Tan | Crafting materials and crystals |
+| Pink | Furnishings |
+| Grey | Anything else |
+
+Hover a point for the vendor's name, grid reference and stock, up to twelve items with their prices. A guild shop also gives its hours and its day off. A regional vendor gives the region its nation has to hold for the shop to open, and a Curio Vendor Moogle notes that some goods need a Rhapsody key item. **Vendor Points** on the [config panel](#config-panel) turns the points off.
+
+Type an item into the search box to find who sells it. `Poison` lists, down the left of the world map:
+
+- Zaira - Bastok Markets (H-5), 96 gil
+- Regine - Port San d'Oria (J-8), 95 gil
+- Aroro - Port Windurst (H-8), 95 gil
+
+and frames those three towns. If an item's name is exactly what you typed, only that item answers, so `poison` finds the Poison scroll and not Poison Potion or Poisona as well. Type part of a name, such as `poiso`, to get every item that contains it, each under its own heading. Items are only searched when no zone name contains what you typed, so `bastok` still finds the Bastok zones. A search needs at least three letters. Click a row to glide into that zone's map with the vendor ringed. Every seller of the item stays lit and named there, and the other points fade. If there are more rows than fit, the last line says how many were left out.
+
+Vendors on the ships, in Mog Garden and in Western Adoulin have no point on the map to go to, so their rows are dimmed and don't respond to clicks. Al Zahbi's are listed, and a row frames its point on the world map, since it has no zone map of its own.
+
+`luajit tools/vendors.lua` (any Lua 5.1+ will do), run from the addon's folder in a git checkout, writes `lib/vendors.lua`. It reads every NPC script under the server's `scripts/zones` that opens a shop, along with `scripts/globals/shop.lua` for the regional, guild-general, curio and troupe stock, `sql/guild_shops.sql` for the guilds, `sql/npc_list.sql` for where each vendor stands and `sql/item_basic.sql` for the item names and auction house categories. A vendor's colour is the category most of its stock falls in. Its spot goes onto the game's own map table, read from `FFXiMain.dll` the same way `tools/place.lua` does it, so the grid reference is the one `<pos>` gives. The files can't say which of a zone's maps a vendor stands on. Where several maps cover the spot, as in Windurst Waters and Tavnazian Safehold, the tool takes the map the spot sits most centrally on. The game shows item names in its own spelling, so the search uses the client's names, and the data's names are only a fallback. The server's files are looked for in `catseyexi` beside `catseyexi-client`. `--server` names another folder, `--dll` another DLL, and `--dry` prints the report without writing. A vendor the data places wrongly is corrected in the script's `FIXES` table.
+
 ## Toolbar
 
 | Icon | Where | Does |
 | --- | --- | --- |
-| **Search** | After the past/present switch | Type to fade back every marker whose name does not match, and frame what is left: the view zooms to fit the matching zones on every keystroke. Spelling is forgiven once nothing on the map is spelled the way you typed it, so `juno` and `windhurst` still land where they were meant to -- but `norg` finds Norg rather than every Nor- zone near it.  Type a level instead -- `30`, `lv 30` or a range such as `20-25` -- and it keeps the zones whose mobs are at that level, or `lv` alone for your own; see [Zone levels](#zone-levels).  Clearing search pulls the view back out to the whole map. |
+| **Search** | After the past/present switch | Type to fade back every marker whose name does not match, and frame what is left: the view zooms to fit the matching zones on every keystroke. Spelling is forgiven once nothing on the map is spelled the way you typed it, so `juno` and `windhurst` still land where they were meant to -- but `norg` finds Norg rather than every Nor- zone near it.  Type a level instead -- `30`, `lv 30` or a range such as `20-25` -- and it keeps the zones whose mobs are at that level, or `lv` alone for your own; see [Zone levels](#zone-levels).  Type an item, such as `Poison`, and it keeps the zones where it is sold and lists who sells it; see [Vendors](#vendors).  Clearing search pulls the view back out to the whole map. |
 | **Crystal**, **Guide**, **Unity**, **Abyssea**, **Conflux**, **Runic** | Right of search | Dim one to drop that kind of row. A zone with nothing left opens no panel |
 | **Warp** | After them | `/item "Instant Warp" <me>` and closes the map. Lit only while the scroll (4181) is carried |
 | **Warp Ring** | After that | Two steps, see below |
@@ -133,7 +162,7 @@ A character who has never saved one starts with 36, so the widget has something 
 
 ## Config panel
 
-The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings** under it: a font pulldown, a **Bold** switch, a **Size** slider, four scale sliders, three colour swatches and ten switches, one to a row, under a **Look** and an **Options** heading. The **×** on its title bar closes it too. Everything on it changes the map as you drag, and writes to your settings once you let go of the mouse or press Enter on a typed number — one write per edit rather than one per frame of it.
+The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings** under it: a font pulldown, a **Bold** switch, a **Size** slider, four scale sliders, three colour swatches and eleven switches, one to a row, under a **Look** and an **Options** heading. The **×** on its title bar closes it too. Everything on it changes the map as you drag, and writes to your settings once you let go of the mouse or press Enter on a typed number — one write per edit rather than one per frame of it.
 
 | Row | Edits |
 | --- | --- |
@@ -157,6 +186,7 @@ The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings
 | Full Size Zone Maps | Load zone maps at the size their art ships at. Off loads each at no more than 1024 px a side, half the art's size and a quarter of its memory, for a machine that stutters on the full ones. A smaller map, such as the 512 px one `tools/gamemaps.lua` draws, loads at its own size either way. The files themselves are never changed. On by default |
 | Zone Levels | A line under each zone's name on the world map giving the levels of its mobs, e.g. `Lv 16-24`; see [Zone levels](#zone-levels). On by default |
 | Color By Your Level | Tints that line from your main job's level the way `/check` would: grey Too Weak, blues for the easy ranks, white Even Match, yellow Tough, orange Very Tough, red Incredibly Tough. Off by default |
+| Vendor Points | A small coloured point on each zone map for every vendor; see [Vendors](#vendors). On by default. With it off, an item search still shows the points of the vendors selling that item |
 
 The switches save the moment they are clicked, rather than on the mouse coming up like the sliders and pickers.
 
