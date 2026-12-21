@@ -1992,7 +1992,7 @@ function VENDORS.query(q)
         VENDORS.q   = q;
         VENDORS.res = VENDORS.lib.search(VENDORS.index(), VENDORS.joined, q);
         -- Which rows have a point to go to, on either map: a vendor on a ship
-        -- or in Western Adoulin is listed, but a click on it has nowhere to go.
+        -- is listed, but a click on it has nowhere to go.
         local points = { };
         for _, ic in ipairs(ICONS) do
             if (not OVERVIEW[ic.group]) then

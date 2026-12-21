@@ -381,6 +381,8 @@ function M.detail(idx, v, zone_name, set)
         d.notes[#d.notes + 1] = 'Some goods need a Rhapsody key item';
     elseif (v.shop == 'sparks') then
         d.notes[#d.notes + 1] = 'Sparks are earned from Records of Eminence';
+        -- CatsEye's own rule for the sparks store (bg-wiki's CatsEyeXI NPCs page).
+        d.notes[#d.notes + 1] = 'Needs Rank 5 and Limit Break 1';
     end
     -- Four lots, in order: wanted and stocked, wanted resale, the rest
     -- stocked, the rest resale.

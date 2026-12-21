@@ -407,8 +407,20 @@ eq(#regine.stock > 16, true,
    'Regine\'s white and black magic lists are both in her stock');
 eq(V.zones[238].name, 'Windurst Waters', 'a zone with two labels takes the folder\'s name');
 eq(V.zones[240].name, 'Port Windurst', 'a zone name');
-local sparkn = nil;
-for _, w in ipairs({ { 230, 'Rolandienne' }, { 235, 'Isakoth' }, { 241, 'Fhelm Jobeizat' }, { 256, 'Eternal Flame' } }) do
+-- CatsEye's three sparks NPCs, one in each nation; Adoulin's is not on CatsEye.
+local sparkn, nsparks = nil, 0;
+for _, z in pairs(V.zones) do
+    for _, v in ipairs(z.vendors) do
+        if (v.shop == 'sparks') then
+            nsparks = nsparks + 1;
+        end
+    end
+end
+eq(nsparks, 3, 'the three nations\' sparks vendors and no more');
+for zid in pairs(M.ABSENT) do
+    eq(V.zones[zid], nil, 'zone ' .. zid .. ', which CatsEye does not have, has no vendors');
+end
+for _, w in ipairs({ { 230, 'Rolandienne' }, { 235, 'Isakoth' }, { 241, 'Fhelm Jobeizat' } }) do
     local v = assert(find(w[1], w[2]), w[2] .. ' is in the data');
     eq(v.shop, 'sparks', w[2] .. ' sells for sparks');
     eq(v.map ~= nil and v.xy ~= nil and v.pos ~= nil, true, w[2] .. ' is on a map');

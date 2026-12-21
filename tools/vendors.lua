@@ -54,6 +54,19 @@ local M = { };
 M.FIXES = {
 };
 
+--[[
+* Zones the CatsEye server doesn't have, by id: their vendors are left out.
+* Seekers of Adoulin is not among its expansions (bg-wiki's CatsEyeXI page:
+* RotZ, CoP, ToAU, WotG, part of RoV; ACP, MKE and ASA to come), so neither
+* are Adoulin and the Mog Garden.  The server's own content tags can't decide
+* this: they mark Rolandienne, Isakoth and the Curio Vendor Moogles 'SOA' too,
+* and CatsEye has those.
+--]]
+M.ABSENT = {
+    [256] = 'Western Adoulin',
+    [280] = 'Mog Garden',
+};
+
 -- The categories a vendor falls in, in the order a tie is broken, and the
 -- auction house categories (item_basic's aH) each holds.  Anything else is
 -- 'other': 0, 27, 36, 37, 46, 50, 64, 65, 99, 255 and ones the file doesn't have.
@@ -931,7 +944,7 @@ local function main(argv)
     };
 
     -- The scripts that open a shop.
-    local scripts, unparsed, unresolved, bad_items = { }, { }, { }, { };
+    local scripts, unparsed, unresolved, bad_items, absent = { }, { }, { }, { }, { };
     local unres_seen = { };
     for _, s in ipairs(list_scripts(srv)) do
         local text = read(s.path);
@@ -950,6 +963,8 @@ local function main(argv)
                         table.insert(unresolved, s.zone);
                     end
                     table.insert(unparsed, ('%s/%s: the zone folder has no id'):format(s.zone, s.name));
+                elseif (M.ABSENT[zid] ~= nil) then
+                    table.insert(absent, ('%s/%s'):format(s.zone, s.name));
                 else
                     s.shop, s.zid = shop, zid;
                     table.insert(scripts, s);
@@ -1093,6 +1108,7 @@ local function main(argv)
             print('  ' .. line);
         end
     end
+    list('shop scripts in zones CatsEye does not have (M.ABSENT), left out:', absent);
     list('shop scripts it could not parse:', unparsed);
     list('zone folders with no id in zone.lua:', unresolved);
     list('NPCs not in npc_list for their zone:', notfound);

@@ -251,6 +251,7 @@ local SPARKS = {
 local sidx = V.index(SPARKS);
 d = V.detail(sidx, SPARKS.zones[240].vendors[2], 'Port Windurst', nil);
 eq(d.notes[1], 'Sparks are earned from Records of Eminence', 'a sparks vendor says what it takes');
+eq(d.notes[2], 'Needs Rank 5 and Limit Break 1', 'and what CatsEye asks before it will trade');
 eq(d.items[1].name .. ' ' .. d.items[1].price, 'Poison 10 sparks', 'its items are priced in sparks');
 eq(d.items[2].price, '1,561 sparks', 'thousands in sparks');
 d = V.detail(sidx, SPARKS.zones[240].vendors[1], 'Port Windurst', nil);
@@ -360,7 +361,7 @@ for _, r in ipairs(iw.rows) do
         eq(r.price, '10 sparks', r.v.name .. ' sells Instant Warp for 10 sparks');
     end
 end
-eq(#sparkrows >= 4, true, 'the sparks vendors are found by the search');
+eq(#sparkrows, 3, 'the three sparks vendors are found by the search');
 
 -- The box only searches the items once no point is named by the query, the
 -- way search_prep in ubermap.lua decides it: 'poison' names no point, so it
