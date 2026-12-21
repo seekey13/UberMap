@@ -5496,9 +5496,10 @@ end
 * The list of who sells what the search box names, docked down the left under
 * the toolbar on the world map: a heading per item, then a row per vendor --
 * its point's colour, 'Aroro - Port Windurst', its grid reference and its price.
-* Clicking a row goes to it.  Cut to the height there is room for, with a last
-* line saying how many it left off.  Drawn as the warp list is: one
-* InvisibleButton over the plate takes the press, and rows are hit by hand.
+* Clicking a row goes to it.  Cut to the height there is room for, with a line
+* saying how many it left off, and under that what a resale price's '*' means
+* while a row shown has one.  Drawn as the warp list is: one InvisibleButton
+* over the plate takes the press, and rows are hit by hand.
 --]]
 function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top, row_h)
     VENDORS.panel_hot, VENDORS.listed = false, false;
@@ -5531,9 +5532,11 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
     if (ui.favs_open and not cfg.widget) then
         room = room - fav_metrics(nil, pitch).h - POPUP_GAP;
     end
-    local lines = math.max(2, math.floor(room / pitch));
+    -- A line kept back for the resale note while any row could need it.
+    local lines = math.max(2, math.floor(room / pitch) - (res.resale and 1 or 0));
     local shown = { };
     local used  = 0;
+    local foot  = nil;
     for i, r in ipairs(res.rows) do
         local need = r.head and 2 or 1;
         -- A line kept back for the count, unless this is the last row.
@@ -5542,6 +5545,9 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
         end
         used = used + need;
         table.insert(shown, r);
+        if (r.resale) then
+            foot = VENDORS.lib.RESALE_NOTE;
+        end
     end
     local more = #res.rows - #shown;
 
@@ -5552,9 +5558,8 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
         if (r.v.pos ~= nil) then
             posw = math.max(posw, (imgui.CalcTextSize(r.v.pos)));
         end
-        local p = VENDORS.lib.price(r.price);
-        if (p ~= nil) then
-            pricew = math.max(pricew, (imgui.CalcTextSize(p)));
+        if (r.price ~= nil) then
+            pricew = math.max(pricew, (imgui.CalcTextSize(r.price)));
         end
     end
     local more_text = (more > 0) and ('+ %d more: type more of the name'):fmt(more) or nil;
@@ -5562,8 +5567,8 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
     local pos_x   = lab_x + labw + POPUP_PAD * 2;
     local price_x = pos_x + posw + POPUP_PAD * 2;
     local w = price_x + pricew + POPUP_PAD * 2;
-    if (more_text ~= nil) then
-        w = math.max(w, lab_x + (imgui.CalcTextSize(more_text)) + POPUP_PAD * 2);
+    for _, t in ipairs({ more_text or '', foot or '' }) do
+        w = math.max(w, lab_x + (imgui.CalcTextSize(t)) + POPUP_PAD * 2);
     end
     for _, r in ipairs(shown) do
         if (r.head) then
@@ -5571,7 +5576,7 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
                             + #r.item * math.max(1, st.S(1.2)) + POPUP_PAD * 4 + st.S(24));
         end
     end
-    local h  = (used + ((more > 0) and 1 or 0)) * pitch;
+    local h  = (used + ((more > 0) and 1 or 0) + (foot and 1 or 0)) * pitch;
     local px = origin_x + UI_MARGIN;
     local py = origin_y + top;
     st.plate(pdl, px, py, w, h);
@@ -5602,14 +5607,16 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
         if (r.v.pos ~= nil) then
             pdl:AddText({ px + pos_x, ty }, col, r.v.pos);
         end
-        local p = VENDORS.lib.price(r.price);
-        if (p ~= nil) then
-            pdl:AddText({ px + price_x, ty }, st.u32(st.P.dim), p);
+        if (r.price ~= nil) then
+            pdl:AddText({ px + price_x, ty }, st.u32(st.P.dim), r.price);
         end
         y = y + pitch;
     end
-    if (more_text ~= nil) then
-        pdl:AddText({ px + lab_x, y + (pitch - th) / 2 - st.lift(th) }, st.u32(st.P.dim), more_text);
+    for _, t in ipairs({ more_text or false, foot or false }) do
+        if (t) then
+            pdl:AddText({ px + lab_x, y + (pitch - th) / 2 - st.lift(th) }, st.u32(st.P.dim), t);
+            y = y + pitch;
+        end
     end
     if (face_on) then
         st.pop();
@@ -5697,8 +5704,10 @@ end
 * with the vendor's name and a close mark; its colour and kind, and where it
 * stands; what to know about when or whether it sells; then, under a heading
 * that counts them, its whole stock with prices.  The items the search box is
-* after come first, on the accent's ground.  A stock taller than the room
-* scrolls, under the wheel anywhere on the panel or by dragging its bar.
+* after come first, on the accent's ground.  A guild's resale goods, which it
+* has only once players sell it some, come after what it stocks and are drawn
+* dimmer, their price marked '*'.  A stock taller than the room scrolls, under
+* the wheel anywhere on the panel or by dragging its bar.
 *
 * Left of the config panel while that is open, and stopped short of the
 * legend where the two share the corner.  Shut by its close mark, by a second
@@ -5873,11 +5882,15 @@ function VENDORS.pane(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_
         local hov = in_list and mouse_y >= ry and mouse_y < ry + item_h;
         st.row(dl, '##ubermap_vendor_item.' .. i, px, ry, row_w, item_h, it.wanted, hov);
         local icy = ry + item_h / 2;
-        st.text_mid(dl, lx, icy, it.name, (it.wanted or hov) and st.P.white or st.P.text,
-                    'text', body_px);
+        -- A resale item, one the guild has only once players sell it some,
+        -- a step dimmer than the goods it keeps, the searched ones included.
+        local name_col = (hov or (it.wanted and not it.resale)) and st.P.white
+                         or (it.resale and not it.wanted) and st.P.text2 or st.P.text;
+        st.text_mid(dl, lx, icy, it.name, name_col, 'text', body_px);
         if (it.price ~= nil) then
             st.text_mid(dl, row_r - st.measure(it.price, 'text', small_px), icy, it.price,
-                        it.wanted and st.P.accent2 or st.P.text2, 'text', small_px);
+                        it.wanted and st.P.accent2 or it.resale and st.P.dim or st.P.text2,
+                        'text', small_px);
         end
     end
     dl:PopClipRect();

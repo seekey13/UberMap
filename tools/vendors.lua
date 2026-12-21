@@ -14,7 +14,8 @@
 *                            vendors', the guild vendors', the Curio Vendor
 *                            Moogles' and the Valeriano Troupe's.
 *   sql/guild_shops.sql      the stock of the guilds' own shops, which the
-*                            scripts open with player:sendGuild.
+*                            scripts open with player:sendGuild, and the lowest
+*                            and highest price of each item.
 *   sql/npc_list.sql         where each NPC stands.  A name can stand in several
 *                            zones, so a script takes only the rows of its own
 *                            zone's folder; a row hidden (status) or at 0, 0, 0
@@ -363,13 +364,21 @@ function M.standing(row)
     return row.status == 0 and not (row.x == 0 and row.y == 0 and row.z == 0);
 end
 
--- sql/guild_shops.sql as { [guildid] = { { id }, ... } }, in the file's order.
+-- sql/guild_shops.sql as { [guildid] = { { id, lowest price, highest price }, ... } },
+-- in the file's order.  The server moves a guild's price between the two as its stock
+-- falls and rises; an item with no daily increase is never restocked by the guild
+-- itself, so it is marked resale = true.
 function M.parse_guild_shops(text)
     local out = { };
-    for g, id in text:gmatch('VALUES %((%d+),(%d+),') do
+    local pat = 'VALUES %((%d+),(%d+),(%d+),(%d+),(%d+),(%d+),(%d+)%)';
+    for g, id, lo, hi, _, inc in text:gmatch(pat) do
         g = tonumber(g);
         out[g] = out[g] or { };
-        table.insert(out[g], { tonumber(id) });
+        local e = { tonumber(id), tonumber(lo), tonumber(hi) };
+        if (tonumber(inc) == 0) then
+            e.resale = true;
+        end
+        table.insert(out[g], e);
     end
     return out;
 end
@@ -668,7 +677,15 @@ end
 local function stock_text(stock, indent)
     local parts = { };
     for _, e in ipairs(stock) do
-        table.insert(parts, e[2] and ('{ %d, %s }'):format(e[1], num(e[2])) or ('{ %d }'):format(e[1]));
+        local p;
+        if (e[3]) then
+            p = ('{ %d, %s, %s%s }'):format(e[1], num(e[2]), num(e[3]), e.resale and ', resale = true' or '');
+        elseif (e[2]) then
+            p = ('{ %d, %s }'):format(e[1], num(e[2]));
+        else
+            p = ('{ %d }'):format(e[1]);
+        end
+        table.insert(parts, p);
     end
     local lines, cur = { }, '';
     for _, p in ipairs(parts) do
@@ -706,8 +723,11 @@ function M.render(items, zones)
 * A vendor's 'map' is the game's map number of its zone (the sheet's, where the
 * zone map has one by a number of its own); 'pos' and 'xy' are its grid square
 * and its place on that map as fractions, left off a vendor the game's map has
-* no place for.  A stock entry is { item id, price }; a guild shop has no fixed
-* price, only { item id }, and 'hours' = { opens, closes, closed on this day }.
+* no place for.  A stock entry is { item id, price }; a guild's entry is { item
+* id, lowest price, highest price }, the server moving the price between the two
+* as the guild's stock falls and rises, and resale = true marks an item the guild
+* never restocks on its own, which is on sale only after players have sold it
+* some.  'hours' = { opens, closes, closed on this day }.
 --]]
 return {
     -- item id -> { short name, log name, auction house category }

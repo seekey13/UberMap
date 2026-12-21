@@ -49,6 +49,11 @@ M.KIND_NOTE = {
 -- hundreds of item names, and lighting every town for them is no answer.
 M.MIN_QUERY = 3;
 
+-- What the mark on a resale item's price stands for: an item the guild never
+-- restocks on its own, which it has only after players sell it some.  Said
+-- under the list of sellers and among a guild's notes, wherever one is shown.
+M.RESALE_NOTE = '* Only after players have sold the guild some';
+
 -- Vana'diel's days, as sendGuild numbers a guild's holiday (scripts/enum/day.lua).
 M.DAYS = { [0] = 'Firesday', 'Earthsday', 'Watersday', 'Windsday',
            'Iceday', 'Lightningday', 'Lightsday', 'Darksday' };
@@ -94,7 +99,8 @@ function M.index(data, name_of)
             for _, s in ipairs(v.stock or { }) do
                 local id = s[1];
                 idx.sellers[id] = idx.sellers[id] or { };
-                table.insert(idx.sellers[id], { zid = zid, v = v, price = s[2] });
+                table.insert(idx.sellers[id], { zid = zid, v = v, price = M.stock_price(s),
+                                                resale = s.resale == true });
             end
         end
     end
@@ -209,8 +215,11 @@ end
 --[[
 * The answer to a query: the item ids, the set of them, the point labels that
 * hold a seller, and the rows of the results list -- one per vendor per item,
-* item by item in name order, sellers by zone and then name within each, the
-* first row of each item marked 'head'.
+* item by item in name order, the first row of each item marked 'head'.
+* Within an item, the sellers that keep it in stock come before the guilds
+* that have it only once players sell them some, each lot by zone and then
+* name.  'resale' says whether any row is one of those, so the list knows to
+* say what their mark means.
 --]]
 function M.search(idx, joined, q)
     local ids = M.match(idx, q);
@@ -218,7 +227,7 @@ function M.search(idx, joined, q)
         return nil;
     end
     local zones = idx.data.zones or { };
-    local out = { ids = ids, set = M.set(ids), lit = { }, rows = { } };
+    local out = { ids = ids, set = M.set(ids), lit = { }, rows = { }, resale = false };
     for _, id in ipairs(ids) do
         local list = { };
         for _, s in ipairs(idx.sellers[id] or { }) do
@@ -229,9 +238,13 @@ function M.search(idx, joined, q)
                 out.lit[l] = true;
             end
             table.insert(list, { id = id, item = idx.items[id].name, zid = s.zid, zone = zname,
-                                 v = s.v, price = s.price, label = labels[1] });
+                                 v = s.v, price = s.price, resale = s.resale, label = labels[1] });
+            out.resale = out.resale or s.resale;
         end
         table.sort(list, function (a, b)
+            if (a.resale ~= b.resale) then
+                return b.resale;
+            end
             if (a.zone ~= b.zone) then
                 return a.zone < b.zone;
             end
@@ -266,11 +279,8 @@ function M.row_text(r)
     return ('%s - %s'):format(r.v.name, r.zone);
 end
 
--- 1830 -> '1,830 gil'; nil for a guild's goods, which have no fixed price.
-function M.price(n)
-    if (n == nil) then
-        return nil;
-    end
+-- 1830 -> '1,830'.
+local function gil(n)
     local s = tostring(math.floor(n));
     while (true) do
         local t, k = s:gsub('^(%d+)(%d%d%d)', '%1,%2');
@@ -279,7 +289,35 @@ function M.price(n)
             break;
         end
     end
-    return s .. ' gil';
+    return s;
+end
+
+--[[
+* 1830 -> '1,830 gil'; a guild's lowest and highest, 1561 and 1747, ->
+* '1,561-1,747 gil', or the one price where the two are the same.  nil with no
+* price at all.
+--]]
+function M.price(lo, hi)
+    if (lo == nil) then
+        return nil;
+    end
+    if (hi == nil or math.floor(hi) == math.floor(lo)) then
+        return gil(lo) .. ' gil';
+    end
+    return ('%s-%s gil'):format(gil(lo), gil(hi));
+end
+
+--[[
+* A stock entry's price as a row shows it: { id, price }, or a guild's
+* { id, lowest, highest }, marked '*' where the guild has the item only once
+* players sell it some (M.RESALE_NOTE).  nil for an entry with no price.
+--]]
+function M.stock_price(s)
+    local p = M.price(s[2], s[3]);
+    if (p ~= nil and s.resale) then
+        p = p .. ' *';
+    end
+    return p;
 end
 
 -- A guild's opening hours, as sendGuild gives them: open, close, holiday.
@@ -312,8 +350,10 @@ end
 * What a vendor's panel shows: its kind, where it stands, what to know about
 * when or whether it sells, and the whole of its stock with prices.  The items
 * the search is after come first, marked 'wanted', then the rest in the order
-* the shop lists them.  A guild's goods have no price.  'set' is the searched
-* items, or nil.
+* the shop lists them.  In each of the two, a guild's resale items -- ones it
+* has only once players sell it some -- come after the goods it stocks
+* itself, marked 'resale', and a note says what their price's mark means.
+* 'set' is the searched items, or nil.
 --]]
 function M.detail(idx, v, zone_name, set)
     local kind = (M.COLOR[v.kind] ~= nil) and v.kind or 'other';
@@ -323,7 +363,7 @@ function M.detail(idx, v, zone_name, set)
     local h = M.hours(v.hours);
     if (h ~= nil) then
         d.notes[#d.notes + 1] = 'Guild shop. ' .. h;
-        d.notes[#d.notes + 1] = 'Prices rise and fall with its stock';
+        d.notes[#d.notes + 1] = 'Prices rise as its stock runs low';
     end
     if (v.region ~= nil) then
         d.notes[#d.notes + 1] = ('Sells while its nation holds %s'):format(v.region);
@@ -333,15 +373,24 @@ function M.detail(idx, v, zone_name, set)
     elseif (v.shop == 'curio') then
         d.notes[#d.notes + 1] = 'Some goods need a Rhapsody key item';
     end
-    local rest = { };
+    -- Four lots, in order: wanted and stocked, wanted resale, the rest
+    -- stocked, the rest resale.
+    local lots, resale = { { }, { }, { }, { } }, false;
     for _, s in ipairs(v.stock or { }) do
         local it = idx.items[s[1]];
         local row = { id = s[1], name = (it ~= nil) and it.name or ('item ' .. tostring(s[1])),
-                      price = M.price(s[2]), wanted = set ~= nil and set[s[1]] == true };
-        table.insert(row.wanted and d.items or rest, row);
+                      price = M.stock_price(s), wanted = set ~= nil and set[s[1]] == true,
+                      resale = s.resale == true };
+        resale = resale or row.resale;
+        table.insert(lots[(row.wanted and 1 or 3) + (row.resale and 1 or 0)], row);
     end
-    for _, row in ipairs(rest) do
-        table.insert(d.items, row);
+    for _, lot in ipairs(lots) do
+        for _, row in ipairs(lot) do
+            table.insert(d.items, row);
+        end
+    end
+    if (resale) then
+        d.notes[#d.notes + 1] = M.RESALE_NOTE;
     end
     return d;
 end

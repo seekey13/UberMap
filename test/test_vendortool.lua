@@ -124,15 +124,21 @@ eq(M.region_name('RONFAURE'), 'Ronfaure', 'region name: plain');
 
 ctx.shop = sl;
 ctx.guild_shops = M.parse_guild_shops("INSERT INTO `guild_shops` VALUES (5132,4828,10,20,5,0,3);\n"
-                                      .. "INSERT INTO `guild_shops` VALUES (5132,4600,11,22,5,0,3);\n");
-eq(#ctx.guild_shops[5132], 2, 'guild_shops: the rows of a guild');
+                                      .. "INSERT INTO `guild_shops` VALUES (5132,4600,11,22,5,0,3); -- a comment\n"
+                                      .. "INSERT INTO `guild_shops` VALUES (5132,4601,30,40,9,2,3);\n");
+eq(#ctx.guild_shops[5132], 3, 'guild_shops: the rows of a guild');
+eq(ctx.guild_shops[5132][1][1] .. '|' .. ctx.guild_shops[5132][1][2] .. '|' .. ctx.guild_shops[5132][1][3],
+   '4828|10|20', 'guild_shops: the item, its lowest and highest price');
+eq(ctx.guild_shops[5132][1].resale, true, 'guild_shops: no daily increase is resale');
+eq(ctx.guild_shops[5132][2][3], 22, 'guild_shops: a row with a trailing comment');
+eq(ctx.guild_shops[5132][3].resale, nil, 'guild_shops: a daily increase is not resale');
 r = assert(M.parse_script('local guildSkillId = xi.skill.ALCHEMY\nxi.shop.generalGuild(player, xi.shop.generalGuildStock[guildSkillId], guildSkillId)',
                           'Odoba', ctx));
 eq(r.shop == 'guildgeneral' and r.stock[1][1] == 4600, true, 'script: a general guild shop');
 r = assert(M.parse_script('if player:sendGuild(5132, 8, 23, 5) then end', 'Gath', ctx));
 eq(r.shop, 'guild', 'script: a guild shop');
 eq(r.hours[1] .. r.hours[2] .. r.hours[3], '8235', 'script: its hours, verbatim');
-eq(r.stock[2][2], nil, 'script: no fixed price');
+eq(r.stock[2][2] .. '|' .. r.stock[2][3], '11|22', 'script: a guild price range');
 r = assert(M.parse_script('xi.shop.handleRegionalShop(player, npc)', 'Maqu_Molpih', ctx));
 eq(r.shop .. r.region, 'regionalAragoneu', 'script: a regional shop');
 r = assert(M.parse_script('xi.shop.curioVendorMoogle(player, stock)', 'Curio_Vendor_Moogle', ctx));
@@ -272,6 +278,19 @@ eq(vs[3].hours[3] .. #vs[3].stock[1], '51', 'render: hours, a stock entry with n
 eq(M.render({ [4828] = { 'Poison', 'scroll of poison', 29 } }, { [240] = { name = 'P', vendors = { } } }),
    M.render({ [4828] = { 'Poison', 'scroll of poison', 29 } }, { [240] = { name = 'P', vendors = { } } }),
    'render: the same data gives the same text');
+
+do
+    local t = M.render({ [4828] = { 'Poison', 'scroll of poison', 29 } }, { [240] = { name = 'P', vendors = {
+        { name = 'G', x = 1, y = 0, kind = 'magic', shop = 'guild', hours = { 8, 23, 5 },
+          stock = { { 4828, 10, 20 }, { 4600, 15, 28, resale = true }, { 4601, 95 }, { 4602 } } },
+    } } });
+    eq(t:find('{ 4828, 10, 20 },', 1, true) ~= nil, true, 'render: a guild entry is { id, min, max }');
+    eq(t:find('{ 4600, 15, 28, resale = true },', 1, true) ~= nil, true, 'render: a resale entry');
+    eq(t:find('{ 4601, 95 },', 1, true) ~= nil, true, 'render: { id, price } unchanged');
+    eq(t:find('{ 4602 },', 1, true) ~= nil, true, 'render: { id } unchanged');
+    local st = (assert(loadstring or load)(t)()).zones[240].vendors[1].stock;
+    eq(st[2].resale, true, 'render: resale loads back');
+end
 
 -- The generated file -------------------------------------------------------------
 

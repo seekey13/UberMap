@@ -47,7 +47,7 @@ local DATA = {
         } },
         [253] = { name = 'Nowhere Town', vendors = {
             { name = 'Ghost', kind = 'items', shop = 'guild', hours = { 8, 23, 6 },
-              stock = { { 4112 } } },
+              stock = { { 4116, 50, 50, resale = true }, { 4112, 900, 1100 } } },
         } },
     },
 };
@@ -119,12 +119,19 @@ eq(s.lit['Port Windurst'], true, 'Port Windurst lit');
 eq(s.lit["Port San d'Oria"], true, "Port San d'Oria lit");
 eq(s.lit['North Windurst Waters'], nil, 'Windurst Waters not');
 eq(s.set[4828], true, 'the set');
+eq(s.rows[1].price, '95 gil', 'a row\'s price, ready to show');
+eq(s.resale, false, 'no resale seller: nothing to explain');
 
 s = V.search(idx, joined, 'hi-potion');
 eq(s.rows[1].v.name, 'North Seller', 'same zone: by vendor name');
 eq(s.rows[1].label, 'North Windurst Waters', 'a map 1 seller glides into the north point');
 eq(s.rows[2].label, 'South Windurst Waters', 'a map 2 seller into the south one');
 eq(s.lit['North Windurst Waters'] and s.lit['South Windurst Waters'], true, 'both halves lit');
+eq(#s.rows, 3, 'and the guild that resells it');
+eq(s.rows[3].v.name, 'Ghost', 'a resale seller after those that stock it, whatever its zone');
+eq(s.rows[3].resale and not s.rows[1].resale, true, 'marked resale');
+eq(s.rows[3].price, '50 gil *', 'its price marked');
+eq(s.resale, true, 'so the list explains the mark');
 
 s = V.search(idx, joined, 'potion');
 local nowhere = nil;
@@ -135,7 +142,8 @@ for _, r in ipairs(s.rows) do
 end
 eq(nowhere.label, 'Nowhere Town', 'a zone with no zone map falls back on its own name');
 eq(s.lit['Nowhere Town'], true, 'which is lit, for a point of that name');
-eq(nowhere.price, nil, 'a guild item has no price');
+eq(nowhere.price, '900-1,100 gil', 'a guild item: its lowest and highest price');
+eq(nowhere.resale, false, 'one it stocks itself');
 eq(V.search(idx, joined, 'po'), nil, 'too short: no search');
 
 -- on_sheet -----------------------------------------------------------------------
@@ -153,6 +161,13 @@ eq(V.price(95), '95 gil', 'price');
 eq(V.price(1830), '1,830 gil', 'thousands');
 eq(V.price(1234567), '1,234,567 gil', 'millions');
 eq(V.price(nil), nil, 'no price');
+eq(V.price(1561, 1747), '1,561-1,747 gil', 'a guild\'s range');
+eq(V.price(295500, 295500), '295,500 gil', 'a range of one price');
+eq(V.stock_price({ 4112, 95 }), '95 gil', 'a fixed price');
+eq(V.stock_price({ 4112, 15, 28 }), '15-28 gil', 'a guild price');
+eq(V.stock_price({ 4112, 15, 28, resale = true }), '15-28 gil *', 'a resale price, marked');
+eq(V.stock_price({ 4112 }), nil, 'an entry with no price');
+eq(V.RESALE_NOTE:sub(1, 2), '* ', 'the note starts with the mark it explains');
 eq(V.hours({ 8, 23, 6 }), 'Open 8:00-23:00, closed Lightsday', 'guild hours');
 eq(V.hours({ 1, 18 }), 'Open 1:00-18:00', 'no holiday');
 eq(V.hours(nil), nil, 'not a guild');
@@ -175,9 +190,26 @@ eq(d.items[1].wanted, false, 'and nothing is wanted');
 d = V.detail(idx, DATA.zones[253].vendors[1], 'Nowhere Town', nil);
 eq(d.where, 'Nowhere Town', 'no grid reference');
 eq(d.notes[1], 'Guild shop. Open 8:00-23:00, closed Lightsday', 'guild hours');
-eq(d.notes[2], 'Prices rise and fall with its stock', 'and why there is no price');
-eq(d.items[1].name, 'Potion', 'a guild item');
-eq(d.items[1].price, nil, 'without a price');
+eq(d.notes[2], 'Prices rise as its stock runs low', 'and why its prices are ranges');
+eq(d.notes[3], V.RESALE_NOTE, 'and what the resale mark means');
+eq(d.items[1].name .. ' ' .. d.items[1].price, 'Potion 900-1,100 gil', 'what it stocks first');
+eq(d.items[2].name .. ' ' .. d.items[2].price, 'Hi-Potion 50 gil *', 'then what it resells');
+eq(d.items[2].resale and not d.items[1].resale, true, 'marked resale');
+d = V.detail(idx, DATA.zones[253].vendors[1], 'Nowhere Town', V.set({ 4116 }));
+eq(d.items[1].name, 'Hi-Potion', 'a wanted resale item still comes first');
+eq(d.items[1].wanted and d.items[1].resale, true, 'wanted and resale both');
+
+-- The four lots: wanted and stocked, wanted resale, stocked, resale, each in
+-- the shop's own order.
+d = V.detail(idx, { name = 'Lots', kind = 'items', shop = 'guild', hours = { 1, 2, 3 },
+                    stock = { { 4828, 1, 2, resale = true }, { 4612, 1, 2 },
+                              { 4112, 1, 2, resale = true }, { 4116, 1, 2 } } },
+             'Z', V.set({ 4112, 4116 }));
+local order = { };
+for _, it in ipairs(d.items) do
+    order[#order + 1] = it.name;
+end
+eq(table.concat(order, ','), 'Hi-Potion,Potion,Poisona,Poison', 'the four lots in order');
 
 d = V.detail(idx, { name = 'Odd', kind = 'unheard of', region = 'Kolshushu', shop = 'curio',
                     stock = { { 4112, 5 }, { 1, 7 } } }, 'Z', nil);
@@ -237,6 +269,24 @@ for zid, z in pairs(data.zones) do
     end
 end
 assert(vendors > 100, 'a few hundred vendors, not ' .. vendors);
+
+-- Every item every vendor sells shows a price, guilds' included: the panel
+-- once left Chiyo's goods in Norg blank.
+local chiyo = nil;
+for zid, z in pairs(data.zones) do
+    for _, v in ipairs(z.vendors) do
+        if (v.name == 'Chiyo' and zid == 252) then
+            chiyo = v;
+        end
+        local det = V.detail(real, v, z.name, nil);
+        for _, it in ipairs(det.items) do
+            eq(it.price ~= nil, true, ('%s in %s prices %s'):format(v.name, z.name, it.name));
+        end
+    end
+end
+assert(chiyo ~= nil, 'Chiyo stands in Norg');
+local cd = V.detail(real, chiyo, 'Norg', nil);
+eq(cd.items[1].price, '39,270-41,370 gil', 'Chiyo: a guild range, from guild_shops.sql');
 
 -- The user's own example: 'Poison' finds the three magic shops of the three
 -- nations, at the grid references the game gives them.
