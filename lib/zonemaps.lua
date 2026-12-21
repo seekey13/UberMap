@@ -15,9 +15,8 @@
 *            maw stands in.  Only sheets a warp lands on are listed.
 *
 * Files are assets/zones/<zone>_<map>.png unless a sheet names its own 'file'.
-* The art is the Remapster pack (github.com/AkadenTK/remapster_maps), reduced
-* to 256 colours, CC BY-SA 4.0; where Remapster has no map, it is the game's
-* own, drawn by tools/gamemaps.lua -- see assets/zones/NOTICE.md.  'grid' is where the 15x15 grid
+* The art is an AI upscale of the game's own map, 2048 px and 256 colours --
+* see assets/zones/NOTICE.md.  'grid' is where the 15x15 grid
 * sits on the art, as fractions of the image, and only needs setting for art
 * that does not keep the in-game map's layout.
 --]]
@@ -56,7 +55,7 @@ return {
             { map = 2, name = 'South' },
         } },
 
-        -- Every other point Remapster draws a map for.  A zone the game splits
+        -- Every other point Remapster drew a map for.  A zone the game splits
         -- into several maps lists only the ones its warps are on, picked by the
         -- Home Point crystal, Survival Guide or portal drawn at each row's grid
         -- reference.  The art draws no Unity Concord, so those are on the map
@@ -182,8 +181,8 @@ return {
         ["Yuhtunga Jungle"] = { id = 123, sheets = { { map = 0 } } },
         ["Zeruhn Mines"] = { id = 172, sheets = { { map = 0 } } },
 
-        -- The points Remapster has no map for.  Their art is the game's own
-        -- map, drawn by tools/gamemaps.lua, so the sheet numbers are the
+        -- The points Remapster had no map for.  Their art was first the game's
+        -- own map, drawn by tools/gamemaps.lua, so the sheet numbers are the
         -- game's, and a tab's name is the map's place in the game's list.
         -- Each row's map is the one the game's map table puts its spot in
         -- the row's grid square on (tools/place.lua), but for three zones:
