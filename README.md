@@ -12,7 +12,7 @@ Drop the `UberMap` folder into `Ashita/addons/`, then `/addon load ubermap`.
 | --- | --- |
 | `/ubermap`, `/um` | Toggle the map |
 | `/ubermap edit` | Toggle the point editor |
-| `/ubermap config` | Toggle the config panel (also the cog, top right of the map): map font, bold and size, the four scales, text, outline and background colours, and eight switches |
+| `/ubermap config` | Toggle the config panel (also the cog, top right of the map): map font, bold and size, the four scales, text, outline and background colours, and ten switches |
 
 ## The map
 
@@ -101,11 +101,21 @@ On the world map, **ctrl**+click a zone point that has a zone map and its art is
 
 The warp markers can also be placed from the data, with no game running: `luajit tools/place.lua` (any Lua 5.1+ will do), run from the addon's folder in a git checkout. Each row gets the spot its warp is about. Home Points and Survival Guides come from Uberwarp's `homepoint.xml` and `survivalguide.xml`, the crystal or the guide itself. Confluxes come from `abysseaconflux.xml`, where its warp lands. The Unity Concord and Runic Portal rows use where the server's `scripts/globals/unity.lua` and `teleports.lua` set you down, and the Abyssea rows use the zone's Cavernous Maw in `sql/npc_list.sql`. Each spot goes onto the game's own map table, which the script reads out of `FFXiMain.dll` on disk, so the square it lands in is the one `<pos>` gives. It writes `xy`, `pos`, and `map` where the zone map has several sheets, to each row in `lib/warps.lua`. The one thing the files can't say is which of a zone's maps a spot is on. The script takes the row's own `map`, the zone map's one sheet, or the map that puts the spot in the row's grid square, and lists any row it can't settle (Pso'Xja's Home Point). `--dry` lists the changes without writing, and `--only home,guide,unity,abyssea,conflux,runic` takes some of the types. It looks for the Uberwarp xmls in `G:/VanaCore/resources/ashitahelper/uberwarp`, then beside this checkout. It looks for the server's files in `catseyexi` beside `catseyexi-client`, and for the DLL in `catseyexi-client/Game`. `--uberwarp`, `--server` and `--dll` name others. A spot the data gets wrong is corrected in the script's `FIXES` table. The server lands Aydeewa Subterrane's Unity warp at Z +87.5, on roots with no map, where -87.5 is beside the Survival Guide. Older copies of `homepoint.xml`, the one beside this checkout included, put Lower Jeuno's Home Point #2 where no crystal stands. A fix is made only while the data still gives the wrong spot. If the data gives some third spot, the row is listed rather than written, so the fix gets checked again.
 
+## Zone levels
+
+To help pick where to level, each zone point on the world map shows the levels of the mobs you'd fight there on a line under its name, e.g. **Valkurm Dunes** `Lv 16-25`. Some old dungeons gained much stronger mobs in later updates, and those show two ranges, e.g. **Crawlers' Nest** `Lv 42-59, 92-96`. Towns, arenas, battlefields and instances have no line. **Zone Levels** on the [config panel](#config-panel) turns the line off.
+
+Typing a level into the search box keeps the zones whose mobs are at that level and frames them: `30`, `lv 30`, `lvl 30` or `level 30`, or a range such as `20-25`. `lv` on its own means your main job's current level. A number above 99 is still read as part of a zone name, so `2716` finds Mine Shaft 2716.
+
+**Color By Your Level**, off by default, tints each range the way `/check` would tint its mob nearest your level. A range you're inside reads white, Even Match. A range above you reads by its weakest mob: yellow Tough, orange Very Tough, red Incredibly Tough. A range below you reads by its strongest: light blue Decent Challenge, blue Easy Prey, slate Incredibly Easy Prey, grey Too Weak. The tint uses your main job's level as it stands now, level sync or cap included. The ranks come from the server's own exp table and `/check` thresholds, so they match what `/check` says in game.
+
+The ranges are approximate: they come from the server's own mob data, not from a leveling guide. `luajit tools/levels.lua` (any Lua 5.1+ will do), run from the addon's folder in a git checkout, writes `lib/levels.lua` from the server's `sql/mob_groups.sql`, `mob_spawn_points.sql`, `mob_pools.sql` and `exp_table.sql`. It counts only mobs that respawn on their own: notorious monsters, lottery, windowed and scripted spawns, fished, called, battlefield and event mobs, and anything above level 99 are left out. Each spawn point is weighted by the levels its mob can be. A zone's levels are split into ranges wherever 4 or more levels in a row have no mobs. A range with under a tenth of the zone's mobs is dropped, and at most the two biggest are kept, each trimmed to its middle 80%. The server's files are looked for in `catseyexi` beside `catseyexi-client`, and `--server` names another folder. `--dry` lists the ranges without writing. A range the data gets wrong is corrected in the script's `FIXES` table.
+
 ## Toolbar
 
 | Icon | Where | Does |
 | --- | --- | --- |
-| **Search** | After the past/present switch | Type to fade back every marker whose name does not match, and frame what is left: the view zooms to fit the matching zones on every keystroke. Spelling is forgiven once nothing on the map is spelled the way you typed it, so `juno` and `windhurst` still land where they were meant to -- but `norg` finds Norg rather than every Nor- zone near it.  Clearing search pulls the view back out to the whole map. |
+| **Search** | After the past/present switch | Type to fade back every marker whose name does not match, and frame what is left: the view zooms to fit the matching zones on every keystroke. Spelling is forgiven once nothing on the map is spelled the way you typed it, so `juno` and `windhurst` still land where they were meant to -- but `norg` finds Norg rather than every Nor- zone near it.  Type a level instead -- `30`, `lv 30` or a range such as `20-25` -- and it keeps the zones whose mobs are at that level, or `lv` alone for your own; see [Zone levels](#zone-levels).  Clearing search pulls the view back out to the whole map. |
 | **Crystal**, **Guide**, **Unity**, **Abyssea**, **Conflux**, **Runic** | Right of search | Dim one to drop that kind of row. A zone with nothing left opens no panel |
 | **Warp** | After them | `/item "Instant Warp" <me>` and closes the map. Lit only while the scroll (4181) is carried |
 | **Warp Ring** | After that | Two steps, see below |
@@ -123,7 +133,7 @@ A character who has never saved one starts with 36, so the widget has something 
 
 ## Config panel
 
-The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings** under it: a font pulldown, a **Bold** switch, a **Size** slider, four scale sliders, three colour swatches and eight switches, one to a row, under a **Look** and an **Options** heading. The **×** on its title bar closes it too. Everything on it changes the map as you drag, and writes to your settings once you let go of the mouse or press Enter on a typed number — one write per edit rather than one per frame of it.
+The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings** under it: a font pulldown, a **Bold** switch, a **Size** slider, four scale sliders, three colour swatches and ten switches, one to a row, under a **Look** and an **Options** heading. The **×** on its title bar closes it too. Everything on it changes the map as you drag, and writes to your settings once you let go of the mouse or press Enter on a typed number — one write per edit rather than one per frame of it.
 
 | Row | Edits |
 | --- | --- |
@@ -145,6 +155,8 @@ The cog in the map's top-right corner, or `/um config`, opens **UberMap Settings
 | Search Focus On Open | The search box takes the keyboard the frame the map opens, so you can type straight away. Off by default: while it holds the caret the map takes no clicks to pan or zoom |
 | Hide Uberwarp Chat | Drop Uberwarp's `[Uberwarp:<module>]` lines from the log, errors included. On by default; untick it when a warp misbehaves and you want the reason |
 | Full Size Zone Maps | Load zone maps at the size their art ships at. Off loads each at no more than 1024 px a side, half the art's size and a quarter of its memory, for a machine that stutters on the full ones. A smaller map, such as the 512 px one `tools/gamemaps.lua` draws, loads at its own size either way. The files themselves are never changed. On by default |
+| Zone Levels | A line under each zone's name on the world map giving the levels of its mobs, e.g. `Lv 16-24`; see [Zone levels](#zone-levels). On by default |
+| Color By Your Level | Tints that line from your main job's level the way `/check` would: grey Too Weak, blues for the easy ranks, white Even Match, yellow Tough, orange Very Tough, red Incredibly Tough. Off by default |
 
 The switches save the moment they are clicked, rather than on the mouse coming up like the sliders and pickers.
 
