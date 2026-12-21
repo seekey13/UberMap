@@ -22,7 +22,7 @@ local G = { };
 
 -- FFXI's map grid: fifteen columns A..O and fifteen rows 1..15, drawn inside
 -- a border half a cell wide.  On the 512px in-game maps that is a 16px border
--- and 32px cells, and the Remapster art keeps the same proportions at 2048.
+-- and 32px cells, and the art keeps the same proportions at 2048.
 G.DEFAULT = { ox = 1 / 32, oy = 1 / 32, cell_w = 1 / 16, cell_h = 1 / 16, n = 15 };
 
 local A = string.byte('A');

@@ -1738,7 +1738,7 @@ local ZONES = {
 --[[
 * The size sheet s's texture is created at, for D3DX: the file's own when Full
 * Size Zone Maps is on, else HALF on a side, or the file's own where that is
-* smaller (the game's maps are 512), so a small map is never blown up.  The
+* smaller (tools/gamemaps.lua draws 512), so a small map is never blown up.  The
 * art on disk is never touched; the switch only decides how much of it is kept
 * in memory.
 --]]
