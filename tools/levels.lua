@@ -17,8 +17,9 @@
 *
 * A group counts when it respawns, is not lottery, windowed or scripted, has a
 * level no higher than a job can reach, is no notorious, fished, called,
-* battlefield or event mob, and has a spawn point.  Each spawn point adds one to every level of its group, spread
-* evenly over the group's levels.  A zone's levels then fall into bands (see
+* battlefield or event mob, and has a spawn point.  Each spawn point adds one to
+* its group, spread evenly over the group's levels, and what falls above the
+* level a job can reach is dropped.  A zone's levels then fall into bands (see
 * M.bands), each trimmed of its outliers.
 *
 * Everything above main() reads no files of its own.
@@ -50,7 +51,8 @@ M.SPAWN_SKIP = 0x20 + 0x40 + 0x80;
 -- A group whose lowest level is above this is fought in item-level gear, not
 -- levelled on: a job stops at 99.  It is what keeps the Locus mobs (133-139)
 -- that share King Ranperre's Tomb, Bibiki Bay and the like with early mobs off
--- those zones' lines.
+-- those zones' lines.  A group that only reaches past it keeps the share of its
+-- weight at or below it, so no band ends above a level the search box can name.
 M.MAX_LEVEL = 99;
 
 -- Pool mobType bits that do the same: notorious (0x02), fished (0x04), called
@@ -200,7 +202,7 @@ function M.histograms(groups, spawns, pools)
                 hist[zid] = h;
             end
             local each = n / (hi - lo + 1);
-            for l = lo, hi do
+            for l = lo, math.min(hi, M.MAX_LEVEL) do
                 h[l] = (h[l] or 0) + each;
             end
         end

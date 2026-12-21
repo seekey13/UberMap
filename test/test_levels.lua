@@ -189,6 +189,28 @@ do
     eq(zl.band_con(nil, 50, { 58, 70 }), nil, 'band_con without a table');
 end
 
+-- tools/levels.lua: a group reaching past the level a job can reach keeps only
+-- its share at or below it, so no band can end above what a search can name.
+do
+    local T = assert(loadfile('tools/levels.lua'))();
+    local function row(n, set)
+        local r = { };
+        for i = 1, n do r[i] = '0'; end
+        for i, v in pairs(set) do r[i] = tostring(v); end
+        return r;
+    end
+    -- group 1, pool 1, zone 5, respawning, levels 98-101; one spawn point in
+    -- zone 5 (mob id 0x01005xxx); a pool that is no NM.
+    local g = row(11, { [1] = 1, [2] = 1, [3] = 5, [5] = 300, [6] = 0, [10] = 98, [11] = 101 });
+    local s = row(5, { [1] = 0x01005000, [5] = 1 });
+    local p = row(15, { [1] = 1, [15] = 0 });
+    local h = T.histograms({ g }, { s }, { p })[5];
+    eq(h[98], 0.25, 'histogram: 98 keeps its share');
+    eq(h[99], 0.25, 'histogram: 99 keeps its share');
+    eq(h[100], nil, 'histogram: 100 is dropped');
+    eq(h[101], nil, 'histogram: 101 is dropped');
+end
+
 local pure = checks;
 
 -- real data -------------------------------------------------------------------
@@ -215,7 +237,7 @@ for name, bands in pairs(L.zones) do
     for i, b in ipairs(bands) do
         assert(math.floor(b[1]) == b[1] and math.floor(b[2]) == b[2],
             ('"%s": band %d not integers'):format(name, i));
-        assert(b[1] >= 1 and b[1] <= b[2] and b[2] <= 255,
+        assert(b[1] >= 1 and b[1] <= b[2] and b[2] <= zl.MAX,
             ('"%s": band %d out of range %s-%s'):format(name, i, tostring(b[1]), tostring(b[2])));
         assert(b[1] > prev, ('"%s": bands overlap or are unsorted'):format(name));
         prev = b[2];

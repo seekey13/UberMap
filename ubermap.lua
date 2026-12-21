@@ -2486,6 +2486,21 @@ function LEVELS.fade(c, dim)
 end
 
 --[[
+* The text of a zone's bands, or of one band, made once and kept: the data never
+* changes, and the line is drawn for every marker every frame.  Keyed by the
+* table itself, so a zone's line and each of its bands are kept apart.
+--]]
+LEVELS.texts = { };
+function LEVELS.str(t, make)
+    local s = LEVELS.texts[t];
+    if (s == nil) then
+        s = make(t);
+        LEVELS.texts[t] = s;
+    end
+    return s;
+end
+
+--[[
 * The level line under a zone point, its top at y and centred on cx; nothing
 * for a label with no levels.  In the map's own text colours, or, with Color By
 * Your Level on and a level to go by, each band in the colour /check would give
@@ -2505,7 +2520,7 @@ function LEVELS.draw(dl, cx, y, label, dim)
     local scale = ui.font_scale * LEVELS.SCALE;
     local my = (cfg.level_con and exp ~= nil) and ui.my_lvl or nil;
     if (my == nil or lib.band_con(exp, my, bands[1]) == nil) then
-        local text = lib.text(bands);
+        local text = LEVELS.str(bands, lib.text);
         local tw = text_size(text, scale);
         outlined_text(dl, cx - tw / 2, y, text, dim, scale);
         return;
@@ -2517,7 +2532,7 @@ function LEVELS.draw(dl, cx, y, label, dim)
     local sep_w = text_size(', ', scale);
     local w = lv_w;
     for i, b in ipairs(bands) do
-        w = w + text_size(lib.band_text(b), scale) + ((i > 1) and sep_w or 0);
+        w = w + text_size(LEVELS.str(b, lib.band_text), scale) + ((i > 1) and sep_w or 0);
     end
     local x = cx - w / 2;
     outlined_text(dl, x, y, 'Lv ', dim, scale, plain, stamp);
@@ -2527,7 +2542,7 @@ function LEVELS.draw(dl, cx, y, label, dim)
             outlined_text(dl, x, y, ', ', dim, scale, plain, stamp);
             x = x + sep_w;
         end
-        local text = lib.band_text(b);
+        local text = LEVELS.str(b, lib.band_text);
         local rank = lib.band_con(exp, my, b);
         outlined_text(dl, x, y, text, dim, scale,
                       LEVELS.fade(LEVELS.CON[rank] or LEVELS.PLAIN, dim), stamp);
