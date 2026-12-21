@@ -99,7 +99,7 @@ function M.index(data, name_of)
             for _, s in ipairs(v.stock or { }) do
                 local id = s[1];
                 idx.sellers[id] = idx.sellers[id] or { };
-                table.insert(idx.sellers[id], { zid = zid, v = v, price = M.stock_price(s),
+                table.insert(idx.sellers[id], { zid = zid, v = v, price = M.stock_price(s, v),
                                                 resale = s.resale == true });
             end
         end
@@ -292,28 +292,35 @@ local function gil(n)
     return s;
 end
 
+-- What a shop takes instead of gil, by the vendor's shop: a Records of
+-- Eminence NPC sells for sparks of eminence.
+M.UNIT = { sparks = 'sparks' };
+
 --[[
 * 1830 -> '1,830 gil'; a guild's lowest and highest, 1561 and 1747, ->
-* '1,561-1,747 gil', or the one price where the two are the same.  nil with no
-* price at all.
+* '1,561-1,747 gil', or the one price where the two are the same.  'unit' is
+* what the price is counted in, gil when not given.  nil with no price at all.
 --]]
-function M.price(lo, hi)
+function M.price(lo, hi, unit)
     if (lo == nil) then
         return nil;
     end
+    unit = unit or 'gil';
     if (hi == nil or math.floor(hi) == math.floor(lo)) then
-        return gil(lo) .. ' gil';
+        return ('%s %s'):format(gil(lo), unit);
     end
-    return ('%s-%s gil'):format(gil(lo), gil(hi));
+    return ('%s-%s %s'):format(gil(lo), gil(hi), unit);
 end
 
 --[[
 * A stock entry's price as a row shows it: { id, price }, or a guild's
 * { id, lowest, highest }, marked '*' where the guild has the item only once
-* players sell it some (M.RESALE_NOTE).  nil for an entry with no price.
+* players sell it some (M.RESALE_NOTE).  'v' is the vendor selling it, whose
+* shop says what the price is counted in (M.UNIT).  nil for an entry with no
+* price.
 --]]
-function M.stock_price(s)
-    local p = M.price(s[2], s[3]);
+function M.stock_price(s, v)
+    local p = M.price(s[2], s[3], M.UNIT[(v or { }).shop]);
     if (p ~= nil and s.resale) then
         p = p .. ' *';
     end
@@ -372,6 +379,8 @@ function M.detail(idx, v, zone_name, set)
         d.notes[#d.notes + 1] = 'Travelling troupe: not always here';
     elseif (v.shop == 'curio') then
         d.notes[#d.notes + 1] = 'Some goods need a Rhapsody key item';
+    elseif (v.shop == 'sparks') then
+        d.notes[#d.notes + 1] = 'Sparks are earned from Records of Eminence';
     end
     -- Four lots, in order: wanted and stocked, wanted resale, the rest
     -- stocked, the rest resale.
@@ -379,7 +388,7 @@ function M.detail(idx, v, zone_name, set)
     for _, s in ipairs(v.stock or { }) do
         local it = idx.items[s[1]];
         local row = { id = s[1], name = (it ~= nil) and it.name or ('item ' .. tostring(s[1])),
-                      price = M.stock_price(s), wanted = set ~= nil and set[s[1]] == true,
+                      price = M.stock_price(s, v), wanted = set ~= nil and set[s[1]] == true,
                       resale = s.resale == true };
         resale = resale or row.resale;
         table.insert(lots[(row.wanted and 1 or 3) + (row.resale and 1 or 0)], row);

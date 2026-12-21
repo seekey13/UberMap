@@ -13,6 +13,8 @@
 *   scripts/globals/shop.lua the stock the scripts leave to it: the regional
 *                            vendors', the guild vendors', the Curio Vendor
 *                            Moogles' and the Valeriano Troupe's.
+*   scripts/globals/sparkshop.lua  what the Records of Eminence NPCs sell for
+*                            sparks: the item pages of its optionToItem.
 *   sql/guild_shops.sql      the stock of the guilds' own shops, which the
 *                            scripts open with player:sendGuild, and the lowest
 *                            and highest price of each item.
@@ -69,6 +71,17 @@ M.KIND_AH = {
 -- Words a name keeps lower case but for its first word.
 M.SMALL = { of = true, the = true, de = true, du = true, la = true };
 M.ROMAN = { ii = true, iii = true, iv = true, v = true, vi = true, vii = true, viii = true, ix = true, x = true };
+
+--[[
+* The pages of sparkshop.lua's optionToItem that are not stock, by number, and
+* why.  Pages whose entries are not items for sparks (20 trades vouchers for
+* other currencies) fall out by themselves, as they name no item.
+--]]
+M.SPARK_SKIP = {
+    -- Alter Ego Extravaganza ciphers: the menu offers them only while that
+    -- campaign runs.
+    [12] = true,
+};
 
 -- Region names the constants don't make readable by themselves.
 M.REGIONS = {
@@ -294,6 +307,59 @@ function M.parse_shop_lua(text, consts)
     return out;
 end
 
+-- The '[n] = { ... }' entries of a table body: { { key = n, body = ... }, ... }
+-- in order of n.
+function M.numbered(body)
+    local out, pos = { }, 1;
+    while (true) do
+        local s, e, n = body:find('%[%s*(%d+)%s*%]%s*=%s*{', pos);
+        if (s == nil) then
+            break;
+        end
+        local inside, after = M.balanced(body, e);
+        if (inside == nil) then
+            break;
+        end
+        table.insert(out, { key = tonumber(n), body = inside });
+        pos = after;
+    end
+    table.sort(out, function (a, b) return a.key < b.key; end);
+    return out;
+end
+
+--[[
+* What scripts/globals/sparkshop.lua sells for sparks: the pages of its
+* optionToItem, page by page and each in the order its menu lists them, joined
+* into one stock of { id, cost } -- the cost in sparks -- and the item names it
+* uses that 'consts' doesn't have.  A page in M.SPARK_SKIP is left out, and so
+* is an entry that names no item (a currency exchange's).
+--]]
+function M.parse_sparkshop(text, consts)
+    text = M.strip(text);
+    local pages, unknown = { }, { };
+    local body = M.table_after(text, 'local%s+optionToItem%s*=');
+    for _, page in ipairs(body and M.numbered(body) or { }) do
+        if (not M.SPARK_SKIP[page.key]) then
+            local list = { };
+            for _, e in ipairs(M.numbered(page.body)) do
+                local tok  = e.body:match('id%s*=%s*([%w_.]+)');
+                local cost = tonumber(e.body:match('cost%s*=%s*(%d+)') or '');
+                if (tok ~= nil and cost ~= nil) then
+                    local name = tok:match('^xi%.item%.([%w_]+)$');
+                    local id = name and consts[name] or tonumber(tok);
+                    if (id == nil) then
+                        table.insert(unknown, name or tok);
+                    else
+                        table.insert(list, { id, cost });
+                    end
+                end
+            end
+            table.insert(pages, list);
+        end
+    end
+    return { stock = M.union(pages), unknown = unknown };
+end
+
 -- A region constant as a name: 'ELSHIMO_LOWLANDS' is 'Elshimo Lowlands'.
 function M.region_name(const)
     if (M.REGIONS[const] ~= nil) then
@@ -397,6 +463,7 @@ local CALLS = {
     { 'curio',         'xi%.shop%.curioVendorMoogle%(' },
     { 'troupe',        'xi%.shop%.handleValerianoShop' },
     { 'guild',         ':sendGuild%(' },
+    { 'sparks',        'xi%.sparkshop%.onTrigger%(' },
 };
 
 -- Whether a script opens a shop of a kind this reads (a celebratory chest's is
@@ -414,9 +481,10 @@ end
 --[[
 * The shop a script opens: { shop, stock, hours, region, unknown } or nil and
 * why.  'name' is the script's NPC (as the server spells it), 'ctx' holds
-* ctx.consts (M.parse_consts of the items), ctx.shop (M.parse_shop_lua's) and
-* ctx.guild_shops (M.parse_guild_shops'.)  The shop is the first call in the
-* script; the stock is every call's, joined.
+* ctx.consts (M.parse_consts of the items), ctx.shop (M.parse_shop_lua's),
+* ctx.guild_shops (M.parse_guild_shops') and ctx.sparks (M.parse_sparkshop's).
+* The shop is the first call in the script; the stock is every call's, joined.
+* A 'sparks' shop's prices are in sparks, not gil.
 *
 * A general or nation shop's stock is the table its second argument names: the
 * '{ ... }' it was given, or every 'local <name> = { ... }' of that name (two
@@ -510,6 +578,12 @@ function M.parse_script(text, name, ctx)
             add(ctx.shop.curio);
         elseif (t == 'troupe') then
             add(ctx.shop.valeriano);
+        elseif (t == 'sparks') then
+            if (ctx.sparks == nil or #ctx.sparks.stock == 0) then
+                why = why or 'sparkshop.lua has no stock';
+            else
+                add(ctx.sparks.stock);
+            end
         end
     end
     local stock = M.union(lists);
@@ -715,8 +789,9 @@ function M.render(items, zones)
 * what it sells.
 *
 * Generated by tools/vendors.lua from the server's data (the NPC scripts under
-* scripts/zones, scripts/globals/shop.lua, sql/guild_shops.sql, sql/npc_list.sql,
-* sql/item_basic.sql) and the game's map table: do not edit by hand.  Put a
+* scripts/zones, scripts/globals/shop.lua and sparkshop.lua, sql/guild_shops.sql,
+* sql/npc_list.sql, sql/item_basic.sql) and the game's map table: do not edit by
+* hand.  Put a
 * correction in FIXES in the tool, and run, from the addon's folder:
 *     luajit tools/vendors.lua --server <the server's folder>
 *
@@ -727,7 +802,8 @@ function M.render(items, zones)
 * id, lowest price, highest price }, the server moving the price between the two
 * as the guild's stock falls and rises, and resale = true marks an item the guild
 * never restocks on its own, which is on sale only after players have sold it
-* some.  'hours' = { opens, closes, closed on this day }.
+* some.  'hours' = { opens, closes, closed on this day }.  A vendor whose shop is
+* 'sparks' prices its stock in sparks of eminence, not gil.
 --]]
 return {
     -- item id -> { short name, log name, auction house category }
@@ -851,6 +927,7 @@ local function main(argv)
         consts      = consts,
         shop        = M.parse_shop_lua(server('scripts/globals/shop.lua'), consts),
         guild_shops = M.parse_guild_shops(server('sql/guild_shops.sql')),
+        sparks      = M.parse_sparkshop(server('scripts/globals/sparkshop.lua'), consts),
     };
 
     -- The scripts that open a shop.
@@ -882,6 +959,9 @@ local function main(argv)
     end
     for _, u in ipairs(ctx.shop.unknown) do
         table.insert(bad_items, 'shop.lua: ' .. u);
+    end
+    for _, u in ipairs(ctx.sparks.unknown) do
+        table.insert(bad_items, 'sparkshop.lua: ' .. u);
     end
 
     local names = { };

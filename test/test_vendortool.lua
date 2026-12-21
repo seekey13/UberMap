@@ -146,6 +146,73 @@ eq(r.shop, 'curio', 'script: a curio shop');
 r = assert(M.parse_script('xi.shop.handleValerianoShop(player, npc)', 'Valeriano', ctx));
 eq(r.shop, 'troupe', 'script: the troupe');
 
+-- Sparks: sparkshop.lua's pages, and the NPCs that open it.
+local nm = M.numbered('[ 2] = { b }, [0] = { a }, [10] = { c { d } }');
+eq(#nm, 3, 'numbered: every entry');
+eq(nm[1].key .. nm[2].key .. nm[3].key, '0210', 'numbered: in numeric order, not text order');
+eq(nm[1].body:match('%a'), 'a', 'numbered: the body of the first');
+eq(nm[2].body:match('%a'), 'b', 'numbered: the body of the second');
+eq(nm[3].body:find('{ d }', 1, true) ~= nil, true, 'numbered: a nested table stays in its body');
+
+local sparkconsts = { SCROLL_OF_POISON = 4828, POTION = 4112 };
+local sp = M.parse_sparkshop([[
+local optionToItem =
+{
+    [ 2] =
+    {
+        [1] = { cost = 77, id = 4828 }, -- a repeat, dearer: dropped
+        [2] = { cost = 15, id = xi.item.NOPE }, -- not a name we know
+        [3] = { cost = 5, id = 4500 },
+    },
+    [ 1] =
+    {
+        [1] = { cost = 10, id = 4828 }, -- a number
+        [2] = { cost = 20, id = xi.item.POTION }, -- a constant
+    },
+    [12] =
+    {
+        [1] = { cost = 99, id = 9999 }, -- ciphers: skipped
+    },
+    [20] =
+    {
+        [1] = { amount = 1000, name = 'x' },
+        [2] = { amount = 2000, name = 'y' },
+    },
+}
+]], sparkconsts);
+local sparkstock = { };
+for _, e in ipairs(sp.stock) do
+    sparkstock[#sparkstock + 1] = e[1] .. ':' .. e[2];
+end
+eq(table.concat(sparkstock, ','), '4828:10,4112:20,4500:5', 'sparkshop: pages in key order, first cost of a repeat kept');
+eq(#sp.unknown == 1 and sp.unknown[1] == 'NOPE', true, 'sparkshop: an unknown name is reported');
+eq(M.SPARK_SKIP[12], true, 'sparkshop: page 12 is on the skip list');
+eq(table.concat(sparkstock, ','):find('9999', 1, true), nil, 'sparkshop: a skipped page\'s item is not stock');
+eq(#M.parse_sparkshop('local optionToItem = { [20] = { [1] = { amount = 1000, name = \'x\' } } }', sparkconsts).stock, 0,
+   'sparkshop: currency entries are no stock');
+
+eq(M.opens_shop('xi.sparkshop.onTrigger(player, npc, 26)'), true, 'sparks: onTrigger opens a shop');
+eq(M.opens_shop('xi.sparkshop.onTrade(player, npc, trade, 27)'), false, 'sparks: onTrade alone is not a shop');
+local eminence = [[
+entity.onTrade = function(player, npc, trade)
+    xi.sparkshop.onTrade(player, npc, trade, 27)
+end
+entity.onTrigger = function(player, npc)
+    xi.sparkshop.onTrigger(player, npc, 26)
+end
+]];
+local sctx = { consts = consts, shop = ctx.shop, guild_shops = { }, sparks = sp };
+r = assert(M.parse_script(eminence, 'Rolandienne', sctx));
+eq(r.shop, 'sparks', 'script: a sparks shop');
+eq(#r.stock == 3 and r.stock[1][1] == 4828 and r.stock[1][2] == 10 and r.stock[3][1] == 4500, true, 'script: its stock is sparkshop.lua\'s');
+sctx.sparks = { stock = { }, unknown = { } };
+none, why = M.parse_script(eminence, 'Rolandienne', sctx);
+eq(none, nil, 'script: a sparks shop with no stock is not read');
+eq(why, 'sparkshop.lua has no stock', 'script: and why');
+sctx.sparks = nil;
+none, why = M.parse_script(eminence, 'Rolandienne', sctx);
+eq(none == nil and why, 'sparkshop.lua has no stock', 'script: no sparkshop.lua read at all');
+
 -- The SQL -------------------------------------------------------------------------
 
 local npcs = M.parse_npc_list([[
@@ -340,6 +407,21 @@ eq(#regine.stock > 16, true,
    'Regine\'s white and black magic lists are both in her stock');
 eq(V.zones[238].name, 'Windurst Waters', 'a zone with two labels takes the folder\'s name');
 eq(V.zones[240].name, 'Port Windurst', 'a zone name');
+local sparkn = nil;
+for _, w in ipairs({ { 230, 'Rolandienne' }, { 235, 'Isakoth' }, { 241, 'Fhelm Jobeizat' }, { 256, 'Eternal Flame' } }) do
+    local v = assert(find(w[1], w[2]), w[2] .. ' is in the data');
+    eq(v.shop, 'sparks', w[2] .. ' sells for sparks');
+    eq(v.map ~= nil and v.xy ~= nil and v.pos ~= nil, true, w[2] .. ' is on a map');
+    local at10 = false;
+    for _, e in ipairs(v.stock) do
+        if (e[1] == 4181 and e[2] == 10) then
+            at10 = true;
+        end
+    end
+    eq(at10, true, w[2] .. ' sells Scroll of Instant Warp for 10 sparks');
+    sparkn = sparkn or #v.stock;
+    eq(#v.stock, sparkn, w[2] .. ' has the same stock as the other sparks vendors');
+end
 local nv, nitems = 0, 0;
 for zid, z in pairs(V.zones) do
     eq(type(z.name), 'string', 'zone ' .. zid .. ' has a name');
