@@ -157,19 +157,53 @@ eq(V.hours({ 8, 23, 6 }), 'Open 8:00-23:00, closed Lightsday', 'guild hours');
 eq(V.hours({ 1, 18 }), 'Open 1:00-18:00', 'no holiday');
 eq(V.hours(nil), nil, 'not a guild');
 
-local tip = V.tip(idx, DATA.zones[232].vendors[1], "Port San d'Oria", V.set({ 4828 }));
-eq(tip:match('^[^\n]+'), 'Regine  -  Magic', 'name and kind first');
-eq(tip:find("Port San d'Oria (J-8)", 1, true) ~= nil, true, 'where');
-eq(tip:find('Poison  95 gil\nPoisona  208 gil', 1, true) ~= nil, true, 'the searched item first');
-tip = V.tip(idx, DATA.zones[253].vendors[1], 'Nowhere Town', nil);
-eq(tip:find('Guild shop. Open 8:00-23:00, closed Lightsday', 1, true) ~= nil, true, 'guild hours in the tip');
-eq(tip:find('Potion\n', 1, true) ~= nil or tip:sub(-6) == 'Potion', true, 'a guild item without a price');
+-- detail ---------------------------------------------------------------------------
+
+local d = V.detail(idx, DATA.zones[232].vendors[1], "Port San d'Oria", V.set({ 4828 }));
+eq(d.name, 'Regine', 'the vendor\'s name');
+eq(d.kind .. ' ' .. d.kind_name, 'magic Magic', 'its kind');
+eq(d.where, "Port San d'Oria (J-8)", 'where');
+eq(#d.notes, 0, 'a nation shop: nothing to say about it');
+eq(#d.items, 2, 'the whole stock');
+eq(d.items[1].name .. ' ' .. d.items[1].price, 'Poison 95 gil', 'the searched item first');
+eq(d.items[1].wanted and not d.items[2].wanted, true, 'and only it is wanted');
+eq(d.items[2].name .. ' ' .. d.items[2].price, 'Poisona 208 gil', 'then the rest');
+d = V.detail(idx, DATA.zones[232].vendors[1], "Port San d'Oria", nil);
+eq(d.items[1].name, 'Poisona', 'no search: the shop\'s own order');
+eq(d.items[1].wanted, false, 'and nothing is wanted');
+
+d = V.detail(idx, DATA.zones[253].vendors[1], 'Nowhere Town', nil);
+eq(d.where, 'Nowhere Town', 'no grid reference');
+eq(d.notes[1], 'Guild shop. Open 8:00-23:00, closed Lightsday', 'guild hours');
+eq(d.notes[2], 'Prices rise and fall with its stock', 'and why there is no price');
+eq(d.items[1].name, 'Potion', 'a guild item');
+eq(d.items[1].price, nil, 'without a price');
+
+d = V.detail(idx, { name = 'Odd', kind = 'unheard of', region = 'Kolshushu', shop = 'curio',
+                    stock = { { 4112, 5 }, { 1, 7 } } }, 'Z', nil);
+eq(d.kind .. ' ' .. d.kind_name, 'other Goods', 'an unknown kind is grey');
+eq(d.notes[1], 'Sells while its nation holds Kolshushu', 'a regional vendor');
+eq(d.notes[2], 'Some goods need a Rhapsody key item', 'a curio moogle');
+eq(d.items[2].name, 'item 1', 'an item the index cannot name');
 
 local many = { name = 'Many', kind = 'items', stock = { } };
-for i = 1, V.TIP_ITEMS + 3 do
+for i = 1, 40 do
     many.stock[i] = { 4112, i };
 end
-eq(V.tip(idx, many, 'Z', nil):sub(-8), '+ 3 more', 'a long stock is cut short');
+eq(#V.detail(idx, many, 'Z', nil).items, 40, 'a long stock is all there: the panel scrolls');
+
+-- legend ---------------------------------------------------------------------------
+
+local leg = V.legend();
+eq(#leg, #V.KINDS, 'a row per kind');
+for i, k in ipairs(V.KINDS) do
+    eq(leg[i].kind, k, 'in the README\'s order: ' .. k);
+    eq(leg[i].color, V.COLOR[k], 'in its colour: ' .. k);
+end
+eq(leg[1].name, 'Weapons', 'named as the panel names it');
+eq(leg[#leg].name, 'Other', 'grey is what is left');
+eq(leg[1].note, nil, 'Weapons says it all');
+eq(type(leg[4].note), 'string', 'Items says what it holds');
 
 for _, k in ipairs(V.KINDS) do
     eq(V.COLOR[k]:match('^#%x%x%x%x%x%x$') ~= nil, true, 'a colour for ' .. k);

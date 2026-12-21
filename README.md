@@ -126,7 +126,11 @@ Every shop NPC on the server is a small coloured point on its zone map, under th
 | Pink | Furnishings |
 | Grey | Anything else |
 
-Hover a point for the vendor's name, grid reference and stock, up to twelve items with their prices. A guild shop also gives its hours and its day off. A regional vendor gives the region its nation has to hold for the shop to open, and a Curio Vendor Moogle notes that some goods need a Rhapsody key item. **Vendor Points** on the [config panel](#config-panel) turns the points off.
+A legend in the bottom-right corner, above Multisend, gives the same key whenever a zone map shows points or the world map lists who sells something. Hover **Magic**, **Items**, **Materials** or **Other** in it to see what each covers. While the config panel reaches down over that corner, the legend is hidden.
+
+Hover a point to ring it and see the vendor's name. Click it to open the vendor's panel on the right, under the toolbar, laid out like the config panel. Its title bar has the vendor's name and a **×**. Below that are the point's colour and kind, the zone and grid reference, and then everything the vendor sells, with prices. A guild shop also gives its hours and its day off. Guild goods have no fixed price, because the price changes with the guild's stock. A regional vendor gives the region its nation has to hold for the shop to open, and a Curio Vendor Moogle notes that some goods need a Rhapsody key item. While the search box holds an item, the items it found are listed first and highlighted. A long stock list scrolls with the mouse wheel or by dragging its bar. The panel's point stays ringed. Click another point to switch to that vendor. To close the panel, click its point again, click the **×**, or leave the zone. While the config panel is open, the vendor panel sits to its left.
+
+**Vendor Points** on the [config panel](#config-panel) turns the points off.
 
 Type an item into the search box to find who sells it. `Poison` lists, down the left of the world map:
 

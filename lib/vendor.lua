@@ -1,6 +1,7 @@
 --[[
-* UberMap - vendors: the coloured points on a zone map, the item search and the
-* list of who sells what was searched for.
+* UberMap - vendors: the coloured points on a zone map and their legend, the
+* item search, the list of who sells what was searched for, and the panel a
+* click on a point opens.
 *
 * Kept free of Ashita/ImGui dependencies so it can be exercised outside the game
 * by test_vendor.lua.  The data (lib/vendors.lua) is generated from the server's
@@ -35,6 +36,14 @@ M.KIND_NAME = {
     food = 'Food', materials = 'Materials', furnishings = 'Furnishings',
     other = 'Goods',
 };
+-- What a kind's name leaves out, for the legend's hover.  A kind whose name
+-- says it all has none.
+M.KIND_NOTE = {
+    magic     = 'Spell scrolls, songs, ninjutsu and dice',
+    items     = 'Medicine, ammunition, ninja tools, fishing gear, pet and automaton items',
+    materials = 'Crafting materials and crystals',
+    other     = 'Anything the other kinds do not cover',
+};
 
 -- A query shorter than this is still being typed: two letters are inside
 -- hundreds of item names, and lighting every town for them is no answer.
@@ -43,9 +52,6 @@ M.MIN_QUERY = 3;
 -- Vana'diel's days, as sendGuild numbers a guild's holiday (scripts/enum/day.lua).
 M.DAYS = { [0] = 'Firesday', 'Earthsday', 'Watersday', 'Windsday',
            'Iceday', 'Lightningday', 'Lightsday', 'Darksday' };
-
--- How many of a vendor's items its tooltip lists before it says how many more.
-M.TIP_ITEMS = 12;
 
 local function trim(s)
     return (s:gsub('^%s+', ''):gsub('%s+$', ''));
@@ -289,49 +295,55 @@ function M.hours(h)
 end
 
 --[[
-* The hover text of a vendor's point: its name and kind, where it stands, when
-* it is open if that is not always, then what it sells with the price, the
-* items the search is after first.  'set' is the searched items, or nil.
+* The legend's rows: each kind in the README's order, with its colour, the
+* name it goes by and what that name leaves out.  Grey is 'Other' here rather
+* than the 'Goods' a vendor's own panel calls it: in a key it is what is left.
 --]]
-function M.tip(idx, v, zone_name, set)
-    local lines = { ('%s  -  %s'):format(v.name, M.KIND_NAME[v.kind] or M.KIND_NAME.other) };
-    lines[#lines + 1] = zone_name .. (v.pos and (' ' .. v.pos) or '');
+function M.legend()
+    local out = { };
+    for _, k in ipairs(M.KINDS) do
+        out[#out + 1] = { kind = k, color = M.COLOR[k], note = M.KIND_NOTE[k],
+                          name = (k == 'other') and 'Other' or M.KIND_NAME[k] };
+    end
+    return out;
+end
+
+--[[
+* What a vendor's panel shows: its kind, where it stands, what to know about
+* when or whether it sells, and the whole of its stock with prices.  The items
+* the search is after come first, marked 'wanted', then the rest in the order
+* the shop lists them.  A guild's goods have no price.  'set' is the searched
+* items, or nil.
+--]]
+function M.detail(idx, v, zone_name, set)
+    local kind = (M.COLOR[v.kind] ~= nil) and v.kind or 'other';
+    local d = { name = v.name, kind = kind, kind_name = M.KIND_NAME[kind],
+                where = zone_name .. (v.pos and (' ' .. v.pos) or ''),
+                notes = { }, items = { } };
     local h = M.hours(v.hours);
     if (h ~= nil) then
-        lines[#lines + 1] = 'Guild shop. ' .. h;
+        d.notes[#d.notes + 1] = 'Guild shop. ' .. h;
+        d.notes[#d.notes + 1] = 'Prices rise and fall with its stock';
     end
     if (v.region ~= nil) then
-        lines[#lines + 1] = ('Sells while its nation holds %s'):format(v.region);
+        d.notes[#d.notes + 1] = ('Sells while its nation holds %s'):format(v.region);
     end
     if (v.shop == 'troupe') then
-        lines[#lines + 1] = 'Travelling troupe: not always here';
+        d.notes[#d.notes + 1] = 'Travelling troupe: not always here';
     elseif (v.shop == 'curio') then
-        lines[#lines + 1] = 'Some goods need a Rhapsody key item';
+        d.notes[#d.notes + 1] = 'Some goods need a Rhapsody key item';
     end
-    local first, rest = { }, { };
+    local rest = { };
     for _, s in ipairs(v.stock or { }) do
-        if (set ~= nil and set[s[1]]) then
-            table.insert(first, s);
-        else
-            table.insert(rest, s);
-        end
-    end
-    local all = first;
-    for _, s in ipairs(rest) do
-        table.insert(all, s);
-    end
-    lines[#lines + 1] = '';
-    for i, s in ipairs(all) do
-        if (i > M.TIP_ITEMS) then
-            lines[#lines + 1] = ('+ %d more'):format(#all - M.TIP_ITEMS);
-            break;
-        end
         local it = idx.items[s[1]];
-        local name = (it ~= nil) and it.name or ('item ' .. tostring(s[1]));
-        local p = M.price(s[2]);
-        lines[#lines + 1] = p and ('%s  %s'):format(name, p) or name;
+        local row = { id = s[1], name = (it ~= nil) and it.name or ('item ' .. tostring(s[1])),
+                      price = M.price(s[2]), wanted = set ~= nil and set[s[1]] == true };
+        table.insert(row.wanted and d.items or rest, row);
     end
-    return table.concat(lines, '\n');
+    for _, row in ipairs(rest) do
+        table.insert(d.items, row);
+    end
+    return d;
 end
 
 return M;
