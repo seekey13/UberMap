@@ -15,6 +15,9 @@
 *                            Moogles' and the Valeriano Troupe's.
 *   scripts/globals/sparkshop.lua  what the Records of Eminence NPCs sell for
 *                            sparks: the item pages of its optionToItem.
+*   scripts/globals/conquest.lua  what the conquest guards sell for conquest
+*                            points: overseerInvCommon, which every guard has,
+*                            and overseerInvNation, by the guard's nation.
 *   sql/guild_shops.sql      the stock of the guilds' own shops, which the
 *                            scripts open with player:sendGuild, and the lowest
 *                            and highest price of each item.
@@ -95,6 +98,27 @@ M.SPARK_SKIP = {
     -- campaign runs.
     [12] = true,
 };
+
+--[[
+* The entries of conquest.lua's overseer stock that are not on sale, by menu
+* option, and why.  The four ciphers are on the menu only while the Alter Ego
+* Extravaganza runs (getArg1's 'cipher', from xi.extravaganza.campaignActive).
+--]]
+M.CONQUEST_SKIP = {
+    [32937] = true, -- Cipher: Tenzen
+    [32938] = true, -- Cipher: Rahal
+    [32939] = true, -- Cipher: Kukki-Chebukki
+    [32942] = true, -- Cipher: Makki-Chebukki
+};
+
+-- The nations whose guards sell their own gear, in the order a Jeuno guard
+-- (xi.nation.OTHER, who sells each buyer their own nation's) lists them.
+M.NATIONS = { 'SANDORIA', 'BASTOK', 'WINDURST' };
+M.NATION_NAME = { SANDORIA = "San d'Oria", BASTOK = 'Bastok', WINDURST = 'Windurst' };
+
+-- What a conquest guard's post out in a region is called on the map, by its
+-- guardType: the three nations' guards of a post are one point (M.join_posts).
+M.POST_NAME = { OUTPOST = 'Outpost guard', BORDER = 'Border guard' };
 
 -- Region names the constants don't make readable by themselves.
 M.REGIONS = {
@@ -373,6 +397,48 @@ function M.parse_sparkshop(text, consts)
     return { stock = M.union(pages), unknown = unknown };
 end
 
+--[[
+* What scripts/globals/conquest.lua's guards sell for conquest points: 'common',
+* overseerInvCommon's stock, which every guard sells, and 'nation', the stock of
+* overseerInvNation by nation constant ('SANDORIA'), each in the order of its
+* menu options, as { id, cp, rank = n, place = n, nation = c } -- 'rank' the
+* rank in the nation's army a buyer needs, 'place' the place in conquest the
+* nation must hold (1: first; 2: first or second), 'nation' the constant of the
+* nation whose gear it is, each left off where there is none.  And 'unknown',
+* the item names it uses that 'consts' doesn't have.  An option in
+* M.CONQUEST_SKIP is left out.
+--]]
+function M.parse_conquest(text, consts)
+    text = M.strip(text);
+    local out = { common = { }, nation = { }, unknown = { } };
+    local function stock(body, nation)
+        local list = { };
+        for _, e in ipairs(M.numbered(body)) do
+            local tok = e.body:match('item%s*=%s*([%w_.]+)');
+            local cp  = tonumber(e.body:match('cp%s*=%s*(%d+)') or '');
+            if (tok ~= nil and cp ~= nil and not M.CONQUEST_SKIP[e.key]) then
+                local name = tok:match('^xi%.item%.([%w_]+)$');
+                local id = name and consts[name] or tonumber(tok);
+                if (id == nil) then
+                    table.insert(out.unknown, name or tok);
+                else
+                    table.insert(list, { id, cp, rank = tonumber(e.body:match('rank%s*=%s*(%d+)') or ''),
+                                         place = tonumber(e.body:match('place%s*=%s*(%d+)') or ''),
+                                         nation = nation });
+                end
+            end
+        end
+        return list;
+    end
+    local body = M.table_after(text, 'local%s+overseerInvCommon%s*=');
+    out.common = body and stock(body) or { };
+    body = M.table_after(text, 'local%s+overseerInvNation%s*=');
+    for _, k in ipairs(body and M.keyed(body) or { }) do
+        out.nation[k.key] = stock(k.body, k.key);
+    end
+    return out;
+end
+
 -- A region constant as a name: 'ELSHIMO_LOWLANDS' is 'Elshimo Lowlands'.
 function M.region_name(const)
     if (M.REGIONS[const] ~= nil) then
@@ -477,6 +543,7 @@ local CALLS = {
     { 'troupe',        'xi%.shop%.handleValerianoShop' },
     { 'guild',         ':sendGuild%(' },
     { 'sparks',        'xi%.sparkshop%.onTrigger%(' },
+    { 'conquest',      'xi%.conquest%.overseerOnTrigger%(' },
 };
 
 -- Whether a script opens a shop of a kind this reads (a celebratory chest's is
@@ -492,12 +559,21 @@ function M.opens_shop(text)
 end
 
 --[[
-* The shop a script opens: { shop, stock, hours, region, unknown } or nil and
-* why.  'name' is the script's NPC (as the server spells it), 'ctx' holds
-* ctx.consts (M.parse_consts of the items), ctx.shop (M.parse_shop_lua's),
-* ctx.guild_shops (M.parse_guild_shops') and ctx.sparks (M.parse_sparkshop's).
-* The shop is the first call in the script; the stock is every call's, joined.
-* A 'sparks' shop's prices are in sparks, not gil.
+* The shop a script opens: { shop, stock, hours, region, nation, guard, unknown }
+* or nil and why.  'name' is the script's NPC (as the server spells it), 'ctx'
+* holds ctx.consts (M.parse_consts of the items), ctx.shop (M.parse_shop_lua's),
+* ctx.guild_shops (M.parse_guild_shops'), ctx.sparks (M.parse_sparkshop's) and
+* ctx.conquest (M.parse_conquest's).  The shop is the first call in the script;
+* the stock is every call's, joined.  A 'sparks' shop's prices are in sparks,
+* not gil, and a 'conquest' shop's in conquest points.
+*
+* A conquest guard sells what every guard does and then its nation's gear: the
+* nation is its script's guardNation, and 'nation' its name ("San d'Oria").  A
+* Jeuno guard's is xi.nation.OTHER, who sells each buyer their own nation's
+* gear, so its stock has all three nations' and its 'nation' is nil.  'guard'
+* is { nation, type, region }, the script's constants ('SANDORIA', 'OUTPOST',
+* 'FAUREGANDI'); a guard posted out in a region (type OUTPOST or BORDER) has
+* that region's name in 'region' too.
 *
 * A general or nation shop's stock is the table its second argument names: the
 * '{ ... }' it was given, or every 'local <name> = { ... }' of that name (two
@@ -524,7 +600,7 @@ function M.parse_script(text, name, ctx)
     end
     table.sort(calls, function (a, b) return a.pos < b.pos; end);
 
-    local lists, unknown, why, hours, region = { }, { }, nil, nil, nil;
+    local lists, unknown, why, hours, region, nation, guard = { }, { }, nil, nil, nil, nil, nil;
     local function add(list, unk)
         table.insert(lists, list);
         for _, u in ipairs(unk or { }) do
@@ -597,13 +673,152 @@ function M.parse_script(text, name, ctx)
             else
                 add(ctx.sparks.stock);
             end
+        elseif (t == 'conquest') then
+            -- overseerOnTrigger(player, npc, guardNation, guardType, guardEvent
+            -- [, guardRegion]): each a constant, or the local naming one.
+            local args = { };
+            for a in (text:sub(c.after):match('^([^)]*)') or ''):gmatch('[^,]+') do
+                table.insert(args, trim(a));
+            end
+            local function const(arg, enum)
+                if (arg == nil or not arg:match('^[%w_.]+$')) then
+                    return nil;
+                end
+                local pre = 'xi%.' .. enum .. '%.';
+                return arg:match('^' .. pre .. '([%w_]+)$')
+                    or text:match('local%s+' .. arg:gsub('%.', '%%.') .. '%s*=%s*' .. pre .. '([%w_]+)');
+            end
+            local n = const(args[3], 'nation');
+            local cq = ctx.conquest;
+            local gap = nil;
+            for _, k in ipairs(M.NATIONS) do
+                if (cq ~= nil and cq.nation[k] == nil) then
+                    gap = gap or k;
+                end
+            end
+            if (n == nil) then
+                why = why or 'a conquest guard whose nation it can\'t read';
+            elseif (cq == nil or (#cq.common == 0 and next(cq.nation) == nil)) then
+                why = why or 'conquest.lua has no stock';
+            elseif (n == 'OTHER') then
+                -- A Jeuno guard sells every nation's gear, so it needs them all.
+                if (gap ~= nil) then
+                    why = why or ('conquest.lua has no stock for nation ' .. gap);
+                else
+                    add(cq.common);
+                    for _, k in ipairs(M.NATIONS) do
+                        add(cq.nation[k]);
+                    end
+                end
+            elseif (M.NATION_NAME[n] == nil or cq.nation[n] == nil) then
+                why = why or ('conquest.lua has no stock for nation ' .. n);
+            else
+                add(cq.common);
+                add(cq.nation[n]);
+                nation = nation or M.NATION_NAME[n];
+            end
+            if (n ~= nil and guard == nil) then
+                guard = { nation = n, type = const(args[4], 'conquest%.guard'), region = const(args[6], 'region') };
+                if (M.POST_NAME[guard.type or ''] ~= nil and guard.region ~= nil) then
+                    region = region or M.region_name(guard.region);
+                end
+            end
         end
     end
     local stock = M.union(lists);
     if (#stock == 0) then
         return nil, why or 'an empty stock';
     end
-    return { shop = calls[1].type, stock = stock, hours = hours, region = region, unknown = unknown };
+    return { shop = calls[1].type, stock = stock, hours = hours, region = region, nation = nation,
+             guard = guard, unknown = unknown };
+end
+
+--[[
+* The conquest guards posted out in the regions, joined post by post.  Each
+* nation has a guard at each post, the three on one spot, and only the guard of
+* the nation that holds the region stands there (setRegionalConquestOverseers
+* shows it and hides the others, and npc_list has all of them hidden until it
+* does), so a post is one vendor: what every guard sells, then each nation's
+* gear, San d'Oria's first.
+*
+* 'guards' is a list of { zid, zone, name, nation, post, region, stock, rows },
+* 'nation' and 'post' the script's constants ('SANDORIA', 'OUTPOST'), 'rows' its
+* npc_list rows.  Answers the posts, by zone id and then the outpost before the
+* border, each { zid, zone, post, name, region, stock, row, members, missing,
+* spread } -- 'row' the spot of its first member, 'members' the guards' server
+* names in nation order, 'missing' the nations with no guard there, 'spread'
+* how far apart (on the map plane) the two furthest of them stand -- and the
+* guards that stand nowhere, every row at 0, 0, 0.  Guards of one zone and post
+* type are one post only if they keep the same region.
+--]]
+function M.join_posts(guards)
+    local order = { };
+    for i, n in ipairs(M.NATIONS) do
+        order[n] = i;
+    end
+    local by, posts, lost = { }, { }, { };
+    for _, g in ipairs(guards) do
+        local spot = nil;
+        for _, r in ipairs(g.rows or { }) do
+            if (spot == nil and not (r.x == 0 and r.y == 0 and r.z == 0)) then
+                spot = r;
+            end
+        end
+        if (spot == nil) then
+            table.insert(lost, g);
+        else
+            local k = g.zid .. '|' .. g.post .. '|' .. tostring(g.region);
+            local p = by[k];
+            if (p == nil) then
+                p = { zid = g.zid, zone = g.zone, post = g.post, name = M.POST_NAME[g.post] or g.post,
+                      region = g.region, list = { } };
+                by[k] = p;
+                table.insert(posts, p);
+            end
+            table.insert(p.list, { name = g.name, nation = g.nation, stock = g.stock, row = spot });
+        end
+    end
+    for _, p in ipairs(posts) do
+        table.sort(p.list, function (a, b)
+            local x, y = order[a.nation] or #M.NATIONS + 1, order[b.nation] or #M.NATIONS + 1;
+            if (x ~= y) then
+                return x < y;
+            end
+            return a.name < b.name;
+        end);
+        local lists, have = { }, { };
+        p.members, p.missing, p.row, p.spread = { }, { }, p.list[1].row, 0;
+        for _, m in ipairs(p.list) do
+            table.insert(lists, m.stock);
+            table.insert(p.members, m.name);
+            have[m.nation] = true;
+            for _, o in ipairs(p.list) do
+                p.spread = math.max(p.spread, math.sqrt((m.row.x - o.row.x) ^ 2 + (m.row.z - o.row.z) ^ 2));
+            end
+        end
+        for _, n in ipairs(M.NATIONS) do
+            if (not have[n]) then
+                table.insert(p.missing, n);
+            end
+        end
+        p.stock = M.union(lists);
+        p.list = nil;
+    end
+    table.sort(posts, function (a, b)
+        if (a.zid ~= b.zid) then
+            return a.zid < b.zid;
+        end
+        -- The outpost before the border.
+        local x, y = (a.post == 'OUTPOST') and 1 or 2, (b.post == 'OUTPOST') and 1 or 2;
+        if (x ~= y) then
+            return x < y;
+        end
+        if (a.post ~= b.post) then
+            return a.post < b.post;
+        end
+        return tostring(a.region) < tostring(b.region);
+    end);
+    return posts, lost;
 end
 
 --[[
@@ -760,19 +975,34 @@ local function num(v)
     return (('%.14g'):format(v));
 end
 
--- Stock entries as Lua, wrapped to lines of about 100 columns, 'indent' in.
-local function stock_text(stock, indent)
+--[[
+* Stock entries as Lua, wrapped to lines of about 100 columns, 'indent' in (the
+* first line too).  'tag' writes the nation whose gear a conquest entry is,
+* for a vendor selling more than one nation's.
+--]]
+local function stock_lines(stock, indent, tag)
     local parts = { };
     for _, e in ipairs(stock) do
-        local p;
-        if (e[3]) then
-            p = ('{ %d, %s, %s%s }'):format(e[1], num(e[2]), num(e[3]), e.resale and ', resale = true' or '');
-        elseif (e[2]) then
-            p = ('{ %d, %s }'):format(e[1], num(e[2]));
-        else
-            p = ('{ %d }'):format(e[1]);
+        local f = { tostring(e[1]) };
+        if (e[2]) then
+            table.insert(f, num(e[2]));
+            if (e[3]) then
+                table.insert(f, num(e[3]));
+            end
         end
-        table.insert(parts, p);
+        if (e.resale) then
+            table.insert(f, 'resale = true');
+        end
+        if (e.rank) then
+            table.insert(f, 'rank = ' .. num(e.rank));
+        end
+        if (e.place) then
+            table.insert(f, 'place = ' .. num(e.place));
+        end
+        if (tag and e.nation) then
+            table.insert(f, ('nation = %q'):format(M.NATION_NAME[e.nation] or e.nation));
+        end
+        table.insert(parts, '{ ' .. table.concat(f, ', ') .. ' }');
     end
     local lines, cur = { }, '';
     for _, p in ipairs(parts) do
@@ -785,16 +1015,51 @@ local function stock_text(stock, indent)
     if (cur ~= '') then
         table.insert(lines, cur);
     end
-    return 'stock = {\n' .. indent .. table.concat(lines, '\n' .. indent) .. '\n' .. indent:sub(1, -5) .. '}';
+    return indent .. table.concat(lines, '\n' .. indent);
 end
 
 --[[
 * The text of lib/vendors.lua: 'items' is { [id] = { short, log, ah } } and
 * 'zones' { [zid] = { name, vendors } }, each vendor { name, map, pos, xy, kind,
-* shop, hours, region, stock } plus x, y (its server spot, to order by).  The
-* same data gives the same text: zones by id, vendors by name then x.
+* shop, hours, region, nation, stock } plus x, y (its server spot, to order
+* by).  The same data gives the same text: zones by id, vendors by name then x.
+* A stock two or more vendors have is written once, in STOCKS, which they name
+* (the conquest guards' are each a few nations' gear, over and over).
 --]]
 function M.render(items, zones)
+    local zids = { };
+    for zid in pairs(zones) do
+        table.insert(zids, zid);
+    end
+    table.sort(zids);
+    -- Each vendor's stock as text, and those two or more vendors share, in the
+    -- order a vendor first has one.
+    local body, uses, shared, order = { }, { }, { }, { };
+    for _, zid in ipairs(zids) do
+        table.sort(zones[zid].vendors, function (a, b)
+            if (a.name ~= b.name) then
+                return a.name < b.name;
+            end
+            if (a.x ~= b.x) then
+                return a.x < b.x;
+            end
+            return a.y < b.y;
+        end);
+        for _, v in ipairs(zones[zid].vendors) do
+            local b = stock_lines(v.stock, '        ', v.shop == 'conquest' and v.nation == nil);
+            body[v] = b;
+            uses[b] = (uses[b] or 0) + 1;
+        end
+    end
+    for _, zid in ipairs(zids) do
+        for _, v in ipairs(zones[zid].vendors) do
+            if (uses[body[v]] > 1 and shared[body[v]] == nil) then
+                table.insert(order, body[v]);
+                shared[body[v]] = #order;
+            end
+        end
+    end
+
     local o = { };
     table.insert(o, [==[
 --[[
@@ -802,10 +1067,10 @@ function M.render(items, zones)
 * what it sells.
 *
 * Generated by tools/vendors.lua from the server's data (the NPC scripts under
-* scripts/zones, scripts/globals/shop.lua and sparkshop.lua, sql/guild_shops.sql,
-* sql/npc_list.sql, sql/item_basic.sql) and the game's map table: do not edit by
-* hand.  Put a
-* correction in FIXES in the tool, and run, from the addon's folder:
+* scripts/zones, scripts/globals/shop.lua, sparkshop.lua and conquest.lua,
+* sql/guild_shops.sql, sql/npc_list.sql, sql/item_basic.sql) and the game's map
+* table: do not edit by hand.  Put a correction in FIXES in the tool, and run,
+* from the addon's folder:
 *     luajit tools/vendors.lua --server <the server's folder>
 *
 * A vendor's 'map' is the game's map number of its zone (the sheet's, where the
@@ -816,8 +1081,24 @@ function M.render(items, zones)
 * as the guild's stock falls and rises, and resale = true marks an item the guild
 * never restocks on its own, which is on sale only after players have sold it
 * some.  'hours' = { opens, closes, closed on this day }.  A vendor whose shop is
-* 'sparks' prices its stock in sparks of eminence, not gil.
---]]
+* 'sparks' prices its stock in sparks of eminence, not gil.  One whose shop is
+* 'conquest', a conquest guard, prices it in conquest points: 'rank' on an
+* entry is the rank in the nation's army a buyer needs, 'place' the place in
+* conquest the nation must hold (1: first; 2: first or second), and 'nation'
+* the guard's, its prices being its citizens' (none on a Jeuno guard, who sells
+* each buyer their own nation's gear).  A vendor selling more than one nation's
+* gear, a post out in a region or a Jeuno guard, gives the nation on each
+* entry of it.  A stock two or more vendors have is written once, in STOCKS,
+* and named there by number.
+--]]]==]);
+    if (#order > 0) then
+        table.insert(o, '\n-- The stocks two or more vendors have, each written once.\nlocal STOCKS = {');
+        for i, b in ipairs(order) do
+            table.insert(o, ('    [%d] = {\n%s\n    },'):format(i, b));
+        end
+        table.insert(o, '}');
+    end
+    table.insert(o, [==[
 return {
     -- item id -> { short name, log name, auction house category }
     items = {]==]);
@@ -831,23 +1112,9 @@ return {
         table.insert(o, ('        [%d] = { %q, %q, %s },'):format(id, it[1], it[2], it[3] and num(it[3]) or 'nil'));
     end
     table.insert(o, '    },\n    -- zone id -> the zone\'s name and its vendors\n    zones = {');
-    local zids = { };
-    for zid in pairs(zones) do
-        table.insert(zids, zid);
-    end
-    table.sort(zids);
     for _, zid in ipairs(zids) do
         local z = zones[zid];
         table.insert(o, ('        [%d] = { name = %q, vendors = {'):format(zid, z.name));
-        table.sort(z.vendors, function (a, b)
-            if (a.name ~= b.name) then
-                return a.name < b.name;
-            end
-            if (a.x ~= b.x) then
-                return a.x < b.x;
-            end
-            return a.y < b.y;
-        end);
         for _, v in ipairs(z.vendors) do
             local f = { ('name = %q'):format(v.name) };
             if (v.map ~= nil) then
@@ -863,8 +1130,18 @@ return {
             if (v.region ~= nil) then
                 table.insert(f, ('region = %q'):format(v.region));
             end
+            if (v.nation ~= nil) then
+                table.insert(f, ('nation = %q'):format(v.nation));
+            end
             table.insert(o, '            { ' .. table.concat(f, ', ') .. ',');
-            table.insert(o, '              ' .. stock_text(v.stock, '                ') .. ' },');
+            local n = shared[body[v]];
+            if (n ~= nil) then
+                table.insert(o, ('              stock = STOCKS[%d] },'):format(n));
+            else
+                table.insert(o, '              stock = {\n'
+                                .. stock_lines(v.stock, '                ', v.shop == 'conquest' and v.nation == nil)
+                                .. '\n            } },');
+            end
         end
         table.insert(o, '        } },');
     end
@@ -941,6 +1218,7 @@ local function main(argv)
         shop        = M.parse_shop_lua(server('scripts/globals/shop.lua'), consts),
         guild_shops = M.parse_guild_shops(server('sql/guild_shops.sql')),
         sparks      = M.parse_sparkshop(server('scripts/globals/sparkshop.lua'), consts),
+        conquest    = M.parse_conquest(server('scripts/globals/conquest.lua'), consts),
     };
 
     -- The scripts that open a shop.
@@ -978,6 +1256,9 @@ local function main(argv)
     for _, u in ipairs(ctx.sparks.unknown) do
         table.insert(bad_items, 'sparkshop.lua: ' .. u);
     end
+    for _, u in ipairs(ctx.conquest.unknown) do
+        table.insert(bad_items, 'conquest.lua: ' .. u);
+    end
 
     local names = { };
     for _, s in ipairs(scripts) do
@@ -990,6 +1271,43 @@ local function main(argv)
         by_key[k] = by_key[k] or { };
         table.insert(by_key[k], r);
     end
+
+    -- The conquest guards out in the regions: one vendor a post, standing
+    -- where its guards do, under its post's name ('Outpost_guard' to M.FIXES).
+    local field, rest = { }, { };
+    for _, s in ipairs(scripts) do
+        local g = s.shop.guard;
+        if (g ~= nil and M.POST_NAME[g.type or ''] ~= nil) then
+            table.insert(field, { zid = s.zid, zone = s.zone, name = s.name, nation = g.nation, post = g.type,
+                                  region = s.shop.region, stock = s.shop.stock,
+                                  rows = by_key[s.zid .. '|' .. s.name] });
+        else
+            table.insert(rest, s);
+        end
+    end
+    local posts, lost = M.join_posts(field);
+    local post_report, post_odd, lost_report = { }, { }, { };
+    for _, p in ipairs(posts) do
+        local name = (p.name:gsub(' ', '_'));
+        by_key[p.zid .. '|' .. name] = { { name = name, display = p.name, zid = p.zid,
+                                           x = p.row.x, y = p.row.y, z = p.row.z, status = 0 } };
+        table.insert(rest, { zone = p.zone, name = name, zid = p.zid,
+                             shop = { shop = 'conquest', stock = p.stock, region = p.region, unknown = { } } });
+        table.insert(post_report, ('%s/%s: %s'):format(p.zone, name, table.concat(p.members, ', ')));
+        -- Written all the same, but worth a look: a post short of a nation's
+        -- guard, or guards that don't stand together.
+        if (#p.missing > 0) then
+            table.insert(post_odd, ('%s/%s: no guard of %s'):format(p.zone, name, table.concat(p.missing, ', ')));
+        end
+        if (p.spread > 1) then
+            table.insert(post_odd, ('%s/%s: its guards stand %.1f apart'):format(p.zone, name, p.spread));
+        end
+    end
+    for _, g in ipairs(lost) do
+        table.insert(lost_report, ('%s/%s'):format(g.zone, g.name));
+    end
+    local nread = #scripts;
+    scripts = rest;
 
     -- Which labels, and which sheets, each zone has in lib/zonemaps.lua.
     local labels, sheet_maps = { }, { };
@@ -1059,7 +1377,7 @@ local function main(argv)
         local kind = M.kind(s.stock, items);
         for _, r in ipairs(s.live) do
             local v = { name = r.display, kind = kind, shop = s.shop.shop, hours = s.shop.hours,
-                        region = s.shop.region, stock = s.stock, x = r.x, y = r.z };
+                        region = s.shop.region, nation = s.shop.nation, stock = s.stock, x = r.x, y = r.z };
             local fix = M.FIXES[s.zid .. '|' .. s.name];
             local x, y = r.x, r.z;
             if (fix ~= nil and fix.x ~= nil) then
@@ -1099,7 +1417,7 @@ local function main(argv)
 
     print(('server: %s'):format(srv));
     print(('%d shop scripts read, %d unparsed; %d vendors in %d zones, %d items'):format(
-          #scripts + #unparsed, #unparsed, nvend, nzones, nitems));
+          nread + #unparsed, #unparsed, nvend, nzones, nitems));
     print(('%d placed, %d unplaced, %d ambiguous%s'):format(nplaced, #unplaced, #ambiguous,
           fixed > 0 and (', ' .. fixed .. ' with a fixed spot (M.FIXES)') or ''));
     local function list(title, l)
@@ -1110,6 +1428,10 @@ local function main(argv)
     end
     list('shop scripts in zones CatsEye does not have (M.ABSENT), left out:', absent);
     list('shop scripts it could not parse:', unparsed);
+    list(('conquest guards out in the regions, %d joined into %d posts:'):format(#field - #lost, #posts),
+         post_report);
+    list('conquest guards out in the regions with no spot in npc_list, left out:', lost_report);
+    list('conquest posts short of a nation, or whose guards stand apart (written all the same):', post_odd);
     list('zone folders with no id in zone.lua:', unresolved);
     list('NPCs not in npc_list for their zone:', notfound);
     list('NPCs only hidden or at 0, 0, 0 in npc_list:', hidden);
