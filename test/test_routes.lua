@@ -376,7 +376,7 @@ assert(R.marker('Port Jeuno') == icon('Jeuno', 'Nations'));
 assert(#drawn > 5);
 
 -- Off the view, under a zone map and on the past map it is not drawn.
-assert(#look(2.0, 4500, 2500) == 0);
+assert(#look(2.0, 5000, 500) == 0);
 ui.zone = { a = 0.5 };
 assert(#look(1.0, 1400, 1060) == 0 and R.marker('Port Jeuno') == nil);
 ui.zone = nil;

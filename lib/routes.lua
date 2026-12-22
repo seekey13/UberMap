@@ -70,20 +70,29 @@ return {
       via = { { -0.028, -0.033 }, { -0.066, -0.138 }, { -0.043, -0.267 }, { 0.057, -0.366 },
               { 0.233, -0.414 }, { 0.483, -0.396 }, { 0.743, -0.323 }, { 0.901, -0.25 },
               { 0.979, -0.175 }, { 1.015, -0.073 } } },
-    -- Across the open sea, then in among the islands west of Halvung and up
-    -- through the mouth of Al Zahbi's harbour.
-    { from = "Mhaura", to = "Al Zahbi", kind = "ship", time = "present",
-      name = "Mhaura-Al Zahbi Ferry", zone = { 46, 47 },
-      via = { { 0.059, -0.038 }, { 0.214, -0.084 }, { 0.371, -0.092 }, { 0.507, -0.039 },
-              { 0.58, -0.071 }, { 0.651, -0.073 }, { 0.7, -0.1 }, { 0.739, -0.11 },
-              { 0.785, -0.087 }, { 0.827, -0.049 }, { 0.868, -0.009 }, { 0.901, -0.001 },
-              { 0.946, 0.003 } } },
-    -- Out of the same harbour mouth, north up the channel past Mount Zhayolm
-    -- and across to Nashmau.
-    { from = "Al Zahbi", to = "Nashmau", kind = "ship", time = "present",
-      name = "Al Zahbi-Nashmau Ferry", zone = { 58, 59 },
-      via = { { 0.089, 0.07 }, { 0.157, 0.136 }, { 0.246, 0.1 }, { 0.344, 0.002 },
-              { 0.437, -0.058 }, { 0.569, -0.018 }, { 0.75, 0.016 }, { 0.898, 0.014 } } },
+    -- Whitegate stands on a strait: an inlet runs north from it and a bay
+    -- opens south of it, and each ferry's chart takes one.  Zoomed out both
+    -- end on the West Aht Urhgan icon, which sits on Whitegate's spot.
+    --
+    -- South-east out of Mhaura and across the open sea as the chart goes,
+    -- then round the south tip of the Mamool Ja peninsula, which the world
+    -- map draws across the chart's course, north between the islet off
+    -- Aydeewa and the east coast, and up the bay into Whitegate from the south.
+    { from = "Mhaura", to = "Aht Urhgan Whitegate", kind = "ship", time = "present",
+      name = "Mhaura-Whitegate Ferry", zone = { 46, 47 },
+      via = { { 0.02, -0.03 }, { 0.055, -0.051 }, { 0.108, -0.061 }, { 0.2, -0.087 },
+              { 0.277, -0.143 }, { 0.363, -0.185 }, { 0.458, -0.217 }, { 0.544, -0.288 },
+              { 0.611, -0.372 }, { 0.667, -0.41 }, { 0.756, -0.396 }, { 0.858, -0.349 },
+              { 0.951, -0.289 }, { 0.984, -0.217 }, { 1.025, -0.148 }, { 1.04, -0.089 },
+              { 1.025, -0.042 } } },
+    -- North up the inlet out of Whitegate, west over the top of the Bhaflau
+    -- peninsula, between its tip and the islet off it, and north past Nyzul
+    -- Isle to Nashmau, the chart's way.
+    { from = "Aht Urhgan Whitegate", to = "Nashmau", kind = "ship", time = "present",
+      name = "Whitegate-Nashmau Ferry", zone = { 58, 59 },
+      via = { { 0.058, -0.037 }, { 0.109, -0.087 }, { 0.172, -0.136 }, { 0.256, -0.133 },
+              { 0.352, -0.108 }, { 0.451, -0.056 }, { 0.511, 0.038 }, { 0.604, 0.12 },
+              { 0.689, 0.163 }, { 0.801, 0.142 }, { 0.894, 0.096 } } },
 
     -- Out of the Sunset Docks and back, three ways as the chart draws them:
     -- east round Maliyakaleya Reef, south-east towards Purgonorgo Isle, and

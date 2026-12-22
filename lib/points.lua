@@ -47,7 +47,7 @@ return {
             { file = "Point_0.png", x = 3981, y = 1343, label = "Ruins of Alzadaal", border = false, size = POINT_SIZE, time = "present" },
             { file = "Point_0.png", x = 4158, y = 1713, label = "Halvung Territory", border = false, size = POINT_SIZE, time = "present" },
             { file = "Point_0.png", x = 4072, y = 2344, label = "Mamool Ja Savagelands", border = false, size = POINT_SIZE, time = "present" },
-            { file = "Point_0.png", x = 4703, y = 1852, label = "West Aht Urhgan", border = false, size = POINT_SIZE, time = "present" },
+            { file = "Point_0.png", x = 4773, y = 1810, label = "West Aht Urhgan", border = false, size = POINT_SIZE, time = "present" },
         } },
     },
     points = {
