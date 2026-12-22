@@ -96,6 +96,18 @@ def main():
         check('added_lines: names look like x154 / y240',
               bool(some) and all(re.fullmatch(r'[xy]\d+', n) for n in some))
 
+        # a straight line the game has, drawn 3 game px off (within what 'scaled' allows): not added
+        ruled = game.copy()
+        ImageDraw.Draw(ruled).line([(250, 40), (250, 470)], fill=(60, 45, 35), width=1)
+        moved = clean.copy()
+        ImageDraw.Draw(moved).line([(4 * 253, 160), (4 * 253, 1880)], fill=(60, 45, 35), width=4)
+        shifted = B.added_lines(grey1024(ruled.resize((1024, 1024), Image.NEAREST)), grey1024(moved))
+        check('added_lines: a game line 3 px off is not added', shifted == [], str(shifted))
+        far = clean.copy()
+        ImageDraw.Draw(far).line([(4 * 300, 160), (4 * 300, 1880)], fill=(60, 45, 35), width=4)
+        apart = B.added_lines(grey1024(ruled.resize((1024, 1024), Image.NEAREST)), grey1024(far))
+        check('added_lines: a line 50 px from the game\'s is added', apart == ['x300'], str(apart))
+
         # 2. measure (only 'lines' / 'grid' asserted: other problems may trip on synthetic art)
         mc = B.measure(gp, cp, grid=False)
         ml = B.measure(gp, lp, grid=False)
@@ -126,6 +138,11 @@ def main():
     check('build_prompt default is BASE_PROMPT', R.build_prompt([])[0] == R.BASE_PROMPT)
     pr, extra = R.build_prompt(['lines'], grid=False)
     check('build_prompt lines sentence included', R.SENTENCE['lines'] in pr + str(extra))
+    pr, _ = R.build_prompt(['grid', 'texture'], grid=False)
+    check('build_prompt no-grid drops a grid problem', R.SENTENCE['grid'] not in pr
+          and R.SENTENCE['texture'] in pr)
+    check('build_prompt with the grid keeps it',
+          R.build_prompt(['grid'])[0] == R.BASE_PROMPT + ' ' + R.SENTENCE['grid'])
 
     real_run = R.subprocess.run
     cmds = []

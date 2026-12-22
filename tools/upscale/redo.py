@@ -266,8 +266,11 @@ def additions(problems):
 
 
 def build_prompt(problems, note="", grid=True):
-    """grid=False: the map has no ruler grid, so the prompt says not to draw one."""
+    """grid=False: the map has no ruler grid, so the prompt says not to draw one,
+    and a 'grid' problem (from a measure made with the grid) adds nothing."""
     base = BASE_PROMPT if grid else NO_GRID_PROMPT
+    if not grid:
+        problems = [p for p in problems if p != "grid"]
     note = (note or "").strip()
     if note:
         return base + " " + note, []

@@ -326,8 +326,11 @@ def geometry(gs, ga):
 
 # Grey levels: on a chart with no grid, the game map against itself adds 0 and
 # upscales without a grid add at most 1.8; the grids Grok drew on 46_0, 58_0
-# and 59_0 (2026-12-22) added 53 to 129.
+# and 59_0 (2026-12-22) added 53 to 129.  LINE_REACH (px at 1024) is how far
+# a game line may sit from the upscale's and still count as the same one:
+# 4 game px, past the 3 the frame may be off before it fails as 'scaled'.
 LINE_ADDED = 5.0
+LINE_REACH = 8
 
 
 def added_lines(gs, ga):
@@ -336,14 +339,15 @@ def added_lines(gs, ga):
     A line running the length of the map darkens its column's (or row's) mean
     fine detail over the inside of the map; drawing, lettering and paper are not
     lined up, so they average away.  Where the upscale's mean lies LINE_ADDED or
-    more below the game's darkest within 4 px, it has a line the game lacks.
-    Returns those lines, strongest first, as 'x154'/'y240' in 512-map px."""
+    more below the game's darkest within LINE_REACH px, it has a line the game
+    lacks.  Returns those lines, strongest first, as 'x154'/'y240' in 512-map px."""
     lo, hi = 64, 960                                # inside the frame
     hs, ha = gs - blur(gs, 4), ga - blur(ga, 4)
     found = []
     for axis, ps, pa in (('x', hs[lo:hi].mean(0), ha[lo:hi].mean(0)),
                          ('y', hs[:, lo:hi].mean(1), ha[:, lo:hi].mean(1))):
-        near = np.lib.stride_tricks.sliding_window_view(np.pad(ps, 4, mode='edge'), 9).min(1)
+        r = LINE_REACH
+        near = np.lib.stride_tricks.sliding_window_view(np.pad(ps, r, mode='edge'), 2 * r + 1).min(1)
         added = near - pa
         peaks = []
         for i in np.argsort(-added[lo:hi]) + lo:
