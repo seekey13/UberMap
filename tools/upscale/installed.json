@@ -967,6 +967,14 @@
   "replaced": "remapster",
   "source": "R:/CatsEyeXI/catseyexi-client/Vanacore/addons/ashita/UberMap/tools/upscale/build/aligned/45_0-20261219-144722-073.png"
  },
+ "48_0": {
+  "ai_bytes": 5238342,
+  "ai_mtime": 1797957406,
+  "bytes": 707430,
+  "installed": "2026-12-22",
+  "replaced": "game",
+  "source": "R:/CatsEyeXI/catseyexi-client/Vanacore/addons/ashita/UberMap/tools/upscale/build/aligned/48_0.png"
+ },
  "4_1": {
   "ai_bytes": 5991501,
   "ai_mtime": 1797708106,
