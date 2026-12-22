@@ -19,7 +19,7 @@
 
 addon.name    = 'UberMap';
 addon.author  = 'Seekey';
-addon.version = '1.5';
+addon.version = '1.6';
 addon.desc    = 'Displays the server map, automatically on Home Point interaction.';
 
 require('common');
@@ -5550,8 +5550,10 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
     local foot  = nil;
     for i, r in ipairs(res.rows) do
         local need = r.head and 2 or 1;
-        -- A line kept back for the count, unless this is the last row.
-        if (used + need > lines - ((i < #res.rows) and 1 or 0)) then
+        -- A line kept back for the count, unless this is the last row.  The
+        -- first item and its seller always show, however short the room: a
+        -- plate holding only the count would list no one.
+        if (#shown > 0 and used + need > lines - ((i < #res.rows) and 1 or 0)) then
             break;
         end
         used = used + need;
@@ -5722,9 +5724,16 @@ end
 *
 * Left of the config panel while that is open, and stopped short of the
 * legend where the two share the corner.  Shut by its close mark, by a second
-* click on its point, and by leaving the zone.
+* click on its point, by leaving the zone, and by turning Vendor Points off,
+* which hides the point it was opened from.
 --]]
 function VENDORS.pane(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_h, legend)
+    if (VENDORS.shown_on ~= cfg.vendors) then
+        VENDORS.shown_on = cfg.vendors;
+        if (not cfg.vendors) then
+            VENDORS.sel = nil;
+        end
+    end
     local sel  = VENDORS.sel;
     local zone = ui.zone;
     if (sel == nil or zone ~= sel.zone or zone.dir ~= 0) then
