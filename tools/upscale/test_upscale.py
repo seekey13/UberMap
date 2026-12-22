@@ -290,9 +290,9 @@ def test_warps(tmp):
           keys == ['3_0', '5_1', '15_1', '29_0', '46_0', '130_0', '130_3', '191_0', '220_2', '223_0'],
           str(keys))
     real = W.sheet_keys()
-    check('warps: the real zonemaps and routes have 162 sheets', len(real) == 162, str(len(real)))
+    check('warps: the real zonemaps and routes have 163 sheets', len(real) == 163, str(len(real)))
     check('warps: the real keys include the odd ones',
-          all(k in real for k in ('15_0', '238_1', '238_2', '191_0', '223_0', '220_0', '3_0')))
+          all(k in real for k in ('15_0', '238_1', '238_2', '191_0', '223_0', '220_0', '3_0', '1_0')))
     check('warps: a two-way ship\'s chart is its first zone\'s, not its second\'s',
           all(k in real for k in ('46_0', '58_0')) and not any(k in real for k in ('47_0', '59_0', '221_0')))
 

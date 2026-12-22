@@ -272,10 +272,10 @@ local drawn = { };
 for label, e in pairs(ZM.zones) do
     assert(labels[label], ('zonemaps: %q is not a point label'):format(label));
     -- A zone nothing warps to is listed for its vendors, so it needs the data
-    -- that says where they stand.
-    assert(WARPS[label] or VDATA ~= nil,
+    -- that says where they stand; a ride is listed for its chart alone.
+    assert(WARPS[label] or e.ride or VDATA ~= nil,
            ('zonemaps: %q has no warps, and lib/vendors.lua is missing'):format(label));
-    if (WARPS[label] == nil) then
+    if (WARPS[label] == nil and not e.ride) then
         vendor_only = vendor_only + 1;
     end
     assert(type(e.id) == 'number' and e.id > 0, ('zonemaps: %q bad id'):format(label));
@@ -290,9 +290,13 @@ for label, e in pairs(ZM.zones) do
     end
     assert(e.start == nil or sh[e.start] ~= nil, ('zonemaps: %q bad start'):format(label));
 
+    -- A ride's chart is shown for its course, with nothing on it to go to;
+    -- every other sheet has a warp or a vendor on it, or it would not be one.
+    assert(e.ride == nil or e.ride == true, ('zonemaps: %q bad ride'):format(label));
+    assert(not e.ride or WARPS[label] == nil, ('zonemaps: %q is a ride with warps'):format(label));
     local n = G.counts(e, sh, WARPS[label] or { });
     for i, s in ipairs(sh) do
-        assert(n[i] > 0 or (vendor_on[s.key] or 0) > 0,
+        assert(e.ride or n[i] > 0 or (vendor_on[s.key] or 0) > 0,
                ('zonemaps: %q sheet %s has no warp or vendor on it'):format(label, s.key));
     end
     for i, row in ipairs(WARPS[label] or { }) do

@@ -14,6 +14,8 @@
 *            are inside an Abyssea area, so its map is a sheet of the zone the
 *            maw stands in.  Only sheets a warp lands on, or a vendor stands
 *            on (lib/vendors.lua), are listed.
+*   ride   - the point is a ride, not a place: its chart is shown for the
+*            course alone, with no warp or vendor on it
 *
 * Files are assets/zones/<zone>_<map>.png unless a sheet names its own 'file'.
 * The art is an AI upscale of the game's own map, 2048 px and 256 colours --
@@ -255,5 +257,12 @@ return {
         -- map, and the game's map of them is a sea chart with no grid to put a
         -- vendor on.
         ["Al Zahbi"] = { id = 48, sheets = { { map = 0 } } },
+
+        -- And the one point that is itself a ride: Phanauet Channel is the
+        -- barge between Carpenters' Landing's three landings.  Nothing warps
+        -- there and nobody sells aboard, so it opens on the game's chart of
+        -- the channel for the barge's course alone.  Its point stands for the
+        -- ride, so no travel route is drawn for it.
+        ["Phanauet Channel"] = { id = 1, ride = true, sheets = { { map = 0 } } },
     },
 };
