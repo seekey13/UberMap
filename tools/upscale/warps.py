@@ -1,9 +1,11 @@
 """
-UberMap - which maps the upscale tools cover: the sheets a warp lands on.
+UberMap - which maps the upscale tools cover: the sheets UberMap draws.
 
-lib/zonemaps.lua lists those sheets ("Only sheets a warp lands on are
-listed"), and the upscale tools work on them alone unless given --every-map.
-This reads that file in Python (no luajit needed) and answers:
+lib/zonemaps.lua lists the zone maps' sheets (those a warp lands on or a
+vendor stands on), and lib/routes.lua gives each travel route's chart, the
+map of the zone its passengers ride in (zone = 223: sheet 223_0).  The upscale
+tools work on these alone unless given --every-map.  This reads both files in
+Python (no luajit needed) and answers:
 
   sheet_keys()    the <zone>_<map> keys of every sheet, in zone order
   game_keys()     the game maps those sheets are drawn from (G:/test/<key>.png)
@@ -79,9 +81,39 @@ def _sheet_keys(path):
     return tuple(sorted(keys, key=key_order))
 
 
+@functools.lru_cache(maxsize=None)
+def _route_keys(path):
+    """The charts of routes.lua's routes that name a zone: map 0 of it, or
+    the route's own 'map'.  Nothing for a missing file."""
+    p = Path(path)
+    if not p.exists():
+        return ()
+    text = strip_comments(p.read_text(encoding='utf-8'))
+    ret = re.search(r'\breturn\s*\{', text)
+    if not ret:
+        return ()
+    body = _block(text, ret.end() - 1)
+    keys = set()
+    pos = 1
+    while True:
+        j = body.find('{', pos)
+        if j < 0:
+            break
+        route = _block(body, j)
+        pos = j + len(route)
+        zn = _ZONE.search(route)
+        if zn:
+            mp = _MAP.search(route)
+            keys.add(f'{zn.group(1)}_{mp.group(1) if mp else 0}')
+    return tuple(sorted(keys, key=key_order))
+
+
 def sheet_keys(path=ZONEMAPS):
-    """Sorted <zone>_<map> keys of every sheet in zonemaps.lua."""
-    return list(_sheet_keys(str(path)))
+    """Sorted <zone>_<map> keys of every sheet in zonemaps.lua, and of every
+    route chart in the routes.lua beside it."""
+    keys = set(_sheet_keys(str(path)))
+    keys.update(_route_keys(str(Path(path).parent / 'routes.lua')))
+    return sorted(keys, key=key_order)
 
 
 def game_keys(path=ZONEMAPS):

@@ -3,13 +3,14 @@
 <!-- ai-upscales:start -->
 ## AI upscales
 
-These 154 files are each an AI upscale of the game's own map, drawn with Grok
+These 155 files are each an AI upscale of the game's own map, drawn with Grok
 (xAI) image generation, enlarged to 2048×2048 with Lanczos where Grok drew it
 smaller, and approved by eye against the original. Each was then given a
 see-through torn edge where the game's map is black, reduced to 256 colours
 (Pillow's fast octree quantizer, with Floyd–Steinberg dithering) and
 recompressed losslessly with oxipng. They are **not** under CC BY-SA. Of
-these, 106 took the place of Remapster's art and 48 of the game's 512 px maps.
+these, 106 took the place of Remapster's art and 48 of the game's 512 px maps;
+1 is a map UberMap had no art for before.
 
 `2_1`, `4_1`, `5_0`, `7_0`, `11_0`, `12_0`, `15_0`, `24_0`, `25_0`, `26_1`,
 `26_2`, `26_3`, `27_1`, `28_1`, `29_0`, `30_0`, `33_0`, `34_1`, `35_1`,
@@ -26,10 +27,10 @@ these, 106 took the place of Remapster's art and 48 of the game's 512 px maps.
 `169_1`, `171_1`, `172_0`, `173_2`, `174_1`, `174_2`, `175_1`, `176_1`,
 `176_4`, `178_15`, `190_1`, `191_0`, `192_1`, `193_1`, `195_15`, `196_1`,
 `197_15`, `198_15`, `200_1`, `200_16`, `204_1`, `204_15`, `205_3`, `205_4`,
-`205_18`, `208_1`, `208_4`, `212_1`, `212_2`, `213_0`, `230_0`, `231_0`,
-`232_0`, `234_0`, `235_0`, `236_0`, `237_0`, `238_1`, `238_2`, `239_0`,
-`240_0`, `241_0`, `243_0`, `244_0`, `245_0`, `246_0`, `247_0`, `248_0`,
-`249_0`, `250_0`, `252_0`
+`205_18`, `208_1`, `208_4`, `212_1`, `212_2`, `213_0`, `223_0`, `230_0`,
+`231_0`, `232_0`, `234_0`, `235_0`, `236_0`, `237_0`, `238_1`, `238_2`,
+`239_0`, `240_0`, `241_0`, `243_0`, `244_0`, `245_0`, `246_0`, `247_0`,
+`248_0`, `249_0`, `250_0`, `252_0`
 <!-- ai-upscales:end -->
 
 These images are Square Enix's.

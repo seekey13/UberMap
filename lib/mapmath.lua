@@ -315,4 +315,46 @@ function M.dashes(poly, s0, s1, dash, gap)
     return out;
 end
 
+--[[
+* The point s along the polyline, measured from its start, held to its ends:
+* where a route's name goes, and where the pad steps to it.
+--]]
+function M.poly_at(poly, s)
+    for j = 2, #poly do
+        local a, b = poly[j - 1], poly[j];
+        if (s <= b[3]) then
+            local f = (b[3] > a[3]) and M.clamp((s - a[3]) / (b[3] - a[3]), 0, 1) or 0;
+            return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f;
+        end
+    end
+    local last = poly[#poly];
+    return last[1], last[2];
+end
+
+--[[
+* How far (x, y) is from the stretch of the polyline between s0 and s1, the
+* part a route is drawn along: the cursor in the gap it leaves round a marker
+* is on the marker, not the route.  math.huge when the stretch is empty.
+--]]
+function M.poly_dist(poly, x, y, s0, s1)
+    local best = math.huge;
+    for j = 2, #poly do
+        local a, b = poly[j - 1], poly[j];
+        local len = b[3] - a[3];
+        if (len > 0 and b[3] > s0 and a[3] < s1) then
+            -- The segment, trimmed to the stretch where it crosses an end.
+            local f0 = (a[3] < s0) and (s0 - a[3]) / len or 0;
+            local f1 = (b[3] > s1) and (s1 - a[3]) / len or 1;
+            local dx, dy = b[1] - a[1], b[2] - a[2];
+            local px, py = a[1] + dx * f0, a[2] + dy * f0;
+            local ex, ey = dx * (f1 - f0), dy * (f1 - f0);
+            local ee = ex * ex + ey * ey;
+            local t = (ee > 0) and M.clamp(((x - px) * ex + (y - py) * ey) / ee, 0, 1) or 0;
+            local cx, cy = px + ex * t - x, py + ey * t - y;
+            best = math.min(best, cx * cx + cy * cy);
+        end
+    end
+    return math.sqrt(best);
+end
+
 return M;

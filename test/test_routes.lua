@@ -98,6 +98,27 @@ for _, s in ipairs(d) do
     end
 end
 
+-- A point along the polyline is that far along it, held to its ends.
+x, y = m.poly_at(line, 37);
+assert(near(x, 37, 1e-6) and near(y, 0));
+x, y = m.poly_at(line, -5);
+assert(near(x, 0) and near(y, 0));
+x, y = m.poly_at(line, 500);
+assert(near(x, 100) and near(y, 0));
+x, y = m.poly_at(poly, poly[#poly][3] / 2);
+assert(near(x, 50, 0.5) and near(y, -20, 0.5));
+-- The distance to the polyline is to its stretch s0..s1 only: off the end of
+-- the stretch it is to the stretch's end, not the line's.
+assert(near(m.poly_dist(line, 50, 7, 0, 100), 7));
+assert(near(m.poly_dist(line, 50, -3, 0, 100), 3));
+assert(near(m.poly_dist(line, 5, 0, 10, 90), 5));
+assert(near(m.poly_dist(line, 95, 4, 10, 90), math.sqrt(25 + 16)));
+assert(near(m.poly_dist(line, 50, 0, 10, 90), 0));
+assert(m.poly_dist(line, 50, 0, 60, 60) == math.huge);
+-- On a curve: the top of the arc is on it, and a point above it as far off.
+assert(near(m.poly_dist(poly, 50, -20, 0, poly[#poly][3]), 0, 0.2));
+assert(near(m.poly_dist(poly, 50, -30, 0, poly[#poly][3]), 10, 0.2));
+
 -- lib/routes.lua: every route joins two zone points on its own map, each
 -- in a group with an overview icon on that map, so it can be drawn at every
 -- zoom, and its bends are { u, v } pairs.
@@ -128,13 +149,40 @@ for _, r in ipairs(routes) do
         assert(type(bend[1]) == 'number' and type(bend[2]) == 'number' and bend[3] == nil,
                name .. ': a bend is { u, v }');
     end
+    -- A route with a chart: a name for it, the zone's id, its art on disk as
+    -- the zone maps' is, and no name used twice, since it is the chart's key
+    -- among the zone maps.
+    if (r.zone ~= nil) then
+        assert(type(r.zone) == 'number' and r.zone > 0, name .. ': zone');
+        assert(type(r.name) == 'string' and r.name ~= '', name .. ': a route with a zone needs a name');
+        assert(r.map == nil or (type(r.map) == 'number' and r.map >= 0), name .. ': map');
+        assert(r.span == nil or (type(r.span) == 'number' and r.span > 0), name .. ': span');
+        local path = ('assets/zones/%d_%d.png'):format(r.zone, r.map or 0);
+        local f = io.open(path, 'rb');
+        assert(f, ('%s: no chart at %s'):format(name, path));
+        assert(f:read(8) == '\137PNG\r\n\26\n', path .. ' is not a PNG');
+        f:close();
+    end
 end
+for i, r in ipairs(routes) do
+    for j = i + 1, #routes do
+        assert(r.name == nil or r.name ~= routes[j].name, ('two routes named %q'):format(tostring(r.name)));
+    end
+end
+-- Nor one a zone map already has: it would open that zone's map instead.
+local ZM = assert(loadfile('lib/zonemaps.lua'))();
+for _, r in ipairs(routes) do
+    assert(r.name == nil or ZM.zones[r.name] == nil, ('%q is a zone map\'s name'):format(tostring(r.name)));
+end
+-- The San d'Oria-Jeuno airship's chart is the game's map of the airship.
+assert(routes[1].zone == 223 and routes[1].name == "San d'Oria-Jeuno Airship");
 
 -- ubermap.lua draws the routes over the world map and under its markers, and
--- loads them softly like the other overlays.
+-- loads them softly like the other overlays.  A route is pointed at where no
+-- marker is, so its own hit test is settled against the markers'.
 local src = assert(io.open('ubermap.lua')):read('*a');
-local at_routes = src:find('ROUTES.draw(origin_x, origin_y, view_w, view_h);', 1, true);
-local at_icons  = src:find('local hot_ic = draw_icons(', 1, true);
+local at_routes = src:find('ROUTES.draw(origin_x, origin_y, view_w, view_h, over_map);', 1, true);
+local at_icons  = src:find('local hot_ic = ROUTES.settle(draw_icons(', 1, true);
 local at_image  = src:find("imgui.Image(tonumber(ffi.cast('uint32_t', ui.texture))", 1, true);
 assert(at_routes and at_icons and at_image);
 assert(at_image < at_routes and at_routes < at_icons);
@@ -175,17 +223,29 @@ local function icon(label, group)
 end
 
 local ui, drawn, dim = { time = 'present' }, { }, { };
+-- The cursor, the charts whose art is "on disk", and the names written.
+local mouse, art, names = { -1000, -1000 }, { }, { };
+local ZONES = { extra = { } };
+function ZONES.get(label)
+    return (ZONES.extra[label] ~= nil and art[label]) and { entry = ZONES.extra[label] } or nil;
+end
 local env = setmetatable({
     addon = { path = '.' }, ui = ui, mm = m, ICONS = ICONS, OVERVIEW = OVERVIEW,
+    ZONES = ZONES, LABEL_GAP = 1,
     ZOOM_POINTS = tonumber(src:match('local ZOOM_POINTS = ([%d%.]+);')),
     notify = function (msg) error(msg); end,
     icon_dim = function (ic) return dim[ic] == true; end,
     SCALE = { px = function (ic) return ic.size or 50; end },
-    imgui = { GetWindowDrawList = function ()
-        return { AddLine = function (_, p0, p1, col, w)
-            table.insert(drawn, { p0[1], p0[2], p1[1], p1[2], col });
-        end };
-    end },
+    text_size = function (text) return #text * 7, 13; end,
+    outlined_text = function (_, x, y, text) table.insert(names, { x, y, text }); end,
+    imgui = {
+        GetMousePos = function () return mouse[1], mouse[2]; end,
+        GetWindowDrawList = function ()
+            return { AddLine = function (_, p0, p1, col, w)
+                table.insert(drawn, { p0[1], p0[2], p1[1], p1[2], col, w });
+            end };
+        end,
+    },
 }, { __index = _G });
 string.fmt = string.fmt or string.format;
 local chunk;
@@ -197,14 +257,22 @@ else
 end
 local R = chunk();
 assert(#R.list == #routes);
+-- Loading puts each route's chart among the zone maps, under its name, and
+-- gives it the handle that stands in for a marker.
+local air = R.list[1];
+local chart = ZONES.extra["San d'Oria-Jeuno Airship"];
+assert(chart ~= nil and chart.id == 223 and #chart.sheets == 1 and chart.sheets[1].map == 0);
+assert(air.handle ~= nil and air.handle.route == air and air.handle.label == air.name
+       and air.handle.time == 'present' and air.handle.group == nil);
 
--- Looks at world (cx, cy) at 'zoom' through a 1400x800 view, and draws.
-local function look(zoom, cx, cy)
+-- Looks at world (cx, cy) at 'zoom' through a 1400x800 view, and draws, with
+-- the cursor over the map unless 'off' says it isn't.
+local function look(zoom, cx, cy, off)
     ui.zoom = zoom;
     ui.pan_x = m.pan_for(cx, zoom, 1400);
     ui.pan_y = m.pan_for(cy, zoom, 800);
-    drawn = { };
-    R.draw(0, 0, 1400, 800);
+    drawn, names = { }, { };
+    R.draw(0, 0, 1400, 800, not off);
     return drawn;
 end
 
@@ -244,6 +312,104 @@ ui.zone = nil;
 ui.time = 'past';
 assert(#look(1.0, 1400, 1060) == 0);
 ui.time = 'present';
+
+--[[
+* Pointing at a route.  Only one whose chart is on disk can be: it takes the
+* cursor within REACH of a dash's edge, and settled against the markers it is
+* what a click goes into.  Pointed at, by the cursor or the pad, it glows and
+* shows its name over its middle.
+--]]
+local h = air.handle;
+-- Its chart not on disk: drawn, but nothing to point at.
+look(1.0, 1400, 1060);
+assert(#drawn > 20 and #R.shown == 0 and R.under == nil);
+art[air.name] = true;
+look(1.0, 1400, 1060);
+assert(#R.shown == 1 and R.shown[1] == h);
+-- The handle is at the middle of the line as drawn, between the two ports.
+local function on_screen(p)
+    return m.to_screen(p.x, ui.pan_x, ui.zoom, 0), m.to_screen(p.y, ui.pan_y, ui.zoom, 0);
+end
+local ax, ay = on_screen(sdo);
+local bx, by = on_screen(jeuno);
+local curve = m.trace(m.route_points(ax, ay, bx, by, air.bend), R.STEP);
+local hx, hy = on_screen(h);
+assert(m.poly_dist(curve, hx, hy, 0, curve[#curve][3]) < 0.5);
+assert(sdo.x < h.x and h.x < jeuno.x);
+-- Plain, nothing glows and no name is written.
+for _, d in ipairs(drawn) do
+    assert(d[5] == R.INK and d[6] == R.WIDTH);
+end
+assert(#names == 0);
+
+-- The cursor on it, or a little off it, finds it; further off it does not.
+mouse = { hx, hy };
+look(1.0, 1400, 1060);
+assert(R.under == air);
+mouse = { hx, hy + R.WIDTH / 2 + R.REACH - 1 };
+look(1.0, 1400, 1060);
+assert(R.under == air);
+mouse = { hx, hy + 40 };
+look(1.0, 1400, 1060);
+assert(R.under == nil);
+-- Nor off the map, nor in the middle of a drag.
+mouse = { hx, hy };
+look(1.0, 1400, 1060, true);
+assert(R.under == nil);
+ui.dragging = true;
+look(1.0, 1400, 1060);
+assert(R.under == nil);
+ui.dragging = false;
+
+-- A marker under the cursor wins; with none, the route's handle is what a
+-- click acts on.
+look(1.0, 1400, 1060);
+assert(R.settle(jeuno) == jeuno and R.hot == nil);
+assert(R.settle(nil) == h and R.hot == air);
+-- Settled, it glows under its ink on the next frame, its name over its middle.
+look(1.0, 1400, 1060);
+local glow, ink = 0, 0;
+for _, d in ipairs(drawn) do
+    if (d[5] == R.GLOW) then
+        glow = glow + 1;
+        assert(d[6] == R.WIDTH + R.HALO * 2);
+    elseif (d[5] == R.INK) then
+        ink = ink + 1;
+    end
+end
+assert(glow > 0 and glow == ink and drawn[1][5] == R.GLOW);
+assert(#names == 1 and names[1][3] == air.name);
+assert(near(names[1][1] + #air.name * 7 / 2, hx, 0.01) and names[1][2] < hy);
+-- With the pad driving, the cursor's route is not lit, the pad's landing is.
+ui.gp_active = true;
+look(1.0, 1400, 1060);
+assert(#names == 0);
+ui.gp_icon = h;
+R.settle(jeuno);
+look(1.0, 1400, 1060);
+assert(#names == 1 and drawn[1][5] == R.GLOW);
+-- Faded back with both its markers, it takes neither the cursor nor the pad.
+dim[sdo], dim[jeuno] = true, true;
+look(1.0, 1400, 1060);
+assert(#R.shown == 0 and R.under == nil and #names == 0 and drawn[1][5] == R.INK_DIM);
+dim = { };
+ui.gp_active, ui.gp_icon = false, nil;
+R.settle(nil);
+
+-- Zoomed out it is pointed at between the nation icons, and its handle goes
+-- with it; under a zone map's glide the handle stays where the zone was laid
+-- out round it.
+look(0.35, 1400, 1060);
+assert(#R.shown == 1);
+local out_x = h.x;
+look(1.0, 1400, 1060);
+assert(h.x ~= out_x);
+local in_x = h.x;
+ui.zone = { a = 0 };
+look(0.35, 1400, 1060);
+assert(h.x == in_x);
+ui.zone = nil;
+art[air.name] = nil;
 
 -- Two points of one city meet in one icon zoomed out, so there is nothing to
 -- draw between them there, though there is zoomed in.
