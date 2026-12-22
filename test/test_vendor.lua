@@ -354,6 +354,14 @@ end
 eq(cpunit.Aroro, '95 gil', 'conquest search: the gil vendor\'s row in gil');
 eq(cpunit.Harara, '10 CP', 'conquest search: the guard\'s row in CP');
 eq(cpunit['Outpost guard'] .. '|' .. cpunit.Morlepiche, '10 CP|10 CP', 'conquest search: a post\'s and a Jeuno guard\'s rows in CP');
+local order = { };
+for _, r in ipairs(s.rows) do
+    order[#order + 1] = r.v.name;
+end
+-- The other sellers by zone (Port Windurst, West Ronfaure), then the guards by
+-- zone (Beaucedine Glacier, Port Windurst, Ru'Lude Gardens).
+eq(table.concat(order, ','), "Aroro,Odd,Outpost guard,Harara,Morlepiche", 'conquest search: the guards come after every other seller');
+eq(s.rows[1].head and not s.rows[3].head, true, 'conquest search: one heading, on the first row');
 eq(cpunit.Odd, '95 gil', 'conquest search: a regional vendor of gil stays in gil');
 s = V.search(cidx, joined, 'potion');
 local rank_row = nil;
@@ -494,6 +502,20 @@ for _, r in ipairs(iw.rows) do
 end
 eq(cqrows > 0, true, 'the conquest guards are found by the search');
 eq(cqrows, 53, 'every placed conquest guard and post is found: 19 and 34');
+-- And they come after the item's other sellers, so the sparks NPCs aren't cut
+-- off the bottom of the list by them.
+local seen_guard, other_after = false, false;
+for _, r in ipairs(iw.rows) do
+    if (r.id == iw.rows[1].id) then
+        if (r.v.shop == 'conquest') then
+            seen_guard = true;
+        elseif (seen_guard) then
+            other_after = true;
+        end
+    end
+end
+eq(other_after, false, 'no other seller of Instant Warp is listed after a conquest guard');
+eq(iw.rows[1].v.shop ~= 'conquest', true, 'the first Instant Warp row is not a guard\'s');
 
 -- Bastok's gear says it is Bastok's where the seller has three nations' gear,
 -- and not at a Bastok guard, who has only Bastok's.

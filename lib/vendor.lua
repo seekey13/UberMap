@@ -218,9 +218,11 @@ end
 * hold a seller, and the rows of the results list -- one per vendor per item,
 * item by item in name order, the first row of each item marked 'head'.
 * Within an item, the sellers that keep it in stock come before the guilds
-* that have it only once players sell them some, each lot by zone and then
-* name.  'resale' says whether any row is one of those, so the list knows to
-* say what their mark means.
+* that have it only once players sell them some, and the conquest guards come
+* last: all 53 sell the same few items, and the list is cut to the room it
+* has, so they would push every other seller of a warp scroll or a ring out of
+* sight.  Each lot is by zone and then name.  'resale' says whether any row is
+* a guild's resale, so the list knows to say what its mark means.
 --]]
 function M.search(idx, joined, q)
     local ids = M.match(idx, q);
@@ -243,6 +245,10 @@ function M.search(idx, joined, q)
             out.resale = out.resale or s.resale;
         end
         table.sort(list, function (a, b)
+            local ga, gb = a.v.shop == 'conquest', b.v.shop == 'conquest';
+            if (ga ~= gb) then
+                return gb;
+            end
             if (a.resale ~= b.resale) then
                 return b.resale;
             end
