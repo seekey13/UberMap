@@ -229,6 +229,63 @@ eq(M.standing(npcs[1]), true, 'a live row stands');
 eq(M.standing(npcs[2]), false, 'a hidden row doesn\'t');
 eq(M.standing(npcs[3]), false, 'a row at 0, 0, 0 doesn\'t');
 
+-- What CatsEye has: content tags, and the level cap.
+local tagged = M.parse_npc_list([[
+INSERT INTO `npc_list` VALUES (17760500,'Plain','Plain',0,1,2,3,7,40,40,0,1,0,0,27,0x00,32,NULL,1);
+INSERT INTO `npc_list` VALUES (17760501,'Tagged','Tagged',0,1,2,3,7,40,40,0,1,0,0,27,0x00,32,'SOA',1);
+]], { Plain = true, Tagged = true });
+eq(tagged[1].tag, nil, 'npc_list: a NULL content tag is nil');
+eq(tagged[2].tag, 'SOA', 'npc_list: a content tag');
+
+eq(M.on_catseye(nil, 'Aroro'), true, 'on CatsEye: no content tag');
+for _, t in ipairs({ 'COP', 'TOAU', 'WOTG' }) do
+    eq(M.on_catseye(t, 'Aroro'), true, 'on CatsEye: ' .. t);
+end
+eq(M.on_catseye('SOA', 'Theraisie'), false, 'on CatsEye: SOA is not');
+eq(M.on_catseye('SOA', 'Rolandienne'), true, 'on CatsEye: SOA, but a confirmed NPC');
+eq(M.on_catseye('SOA', 'Curio_Vendor_Moogle'), true, 'on CatsEye: SOA, but the Curio Vendor Moogle');
+eq(M.on_catseye('ABYSSEA', 'Kindlix'), false, 'on CatsEye: Abyssea is not');
+eq(M.on_catseye('ROV', 'X'), false, 'on CatsEye: ROV is not');
+
+local gear = M.parse_gear_levels([[
+INSERT INTO `item_equipment` VALUES (28546,'capacity_ring',99,0,4194303,0,0,0,24576,0,0,0);
+INSERT INTO `item_equipment` VALUES (12345,'bronze_cap',1,0,4194303,0,0,0,1,0,0,0);
+]]);
+eq(gear[28546], 99, 'item_equipment: a level');
+eq(gear[12345], 1, 'item_equipment: another level');
+eq(gear[999], nil, 'item_equipment: an id not in the text');
+
+local function jobs(at, level)
+    local h = { };
+    for i = 1, 22 do
+        h[i] = '00';
+    end
+    h[at + 1] = ('%02x'):format(level);
+    return '0x' .. table.concat(h);
+end
+local spells = M.parse_spell_levels(([[
+INSERT INTO `spell_list` VALUES (1,'cure',0x00000100030005000000000000000000000000050000,6,1,1,1,0);
+INSERT INTO `spell_list` VALUES (2,'distract',0x00000000230000000000000000000000000000000000,6,1,1,1,0);
+INSERT INTO `spell_list` VALUES (3,'late',%s,6,1,1,1,0);
+INSERT INTO `spell_list` VALUES (4,'nobody',0x00000000000000000000000000000000000000000000,6,1,1,1,0);
+]]):format(jobs(2, 0x50)));
+eq(spells.cure, 1, 'spell_list: the lowest level of any job');
+eq(spells.distract, 35, 'spell_list: a single job');
+eq(spells.late, 80, 'spell_list: a level 80 spell');
+eq(spells.nobody, false, 'spell_list: a spell no job learns');
+
+local sgear = { [900] = 76, [901] = 75 };
+local sspells = { poison = 75, late = 80, nobody = false };
+local function scroll(name) return { name = name, sortname = name, ah = 29 }; end
+eq(M.sold(5106, { name = 'inundation' }, sgear, sspells), false, 'sold: Inundation is not');
+eq(M.sold(900, { name = 'hat' }, sgear, sspells), false, 'sold: gear above level 75 is not');
+eq(M.sold(901, { name = 'cap' }, sgear, sspells), true, 'sold: gear at level 75 is');
+eq(M.sold(1, scroll('scroll_of_late'), sgear, sspells), false, 'sold: a scroll of a level 80 spell is not');
+eq(M.sold(2, scroll('scroll_of_poison'), sgear, sspells), true, 'sold: a scroll of a level 75 spell is');
+eq(M.sold(3, scroll('scroll_of_nobody'), sgear, sspells), false, 'sold: a scroll of a spell no job learns is not');
+eq(M.sold(4181, scroll('scroll_of_instant_warp'), sgear, sspells), true, 'sold: a scroll with no spell is');
+eq(M.sold(4112, { name = 'potion' }, sgear, sspells), true, 'sold: a plain item is');
+
 local items = M.parse_items([[
 SET @BLACK_MAGIC  =  29; -- Scrolls->Black Magic
 SET @NONE         =   0;
@@ -433,6 +490,41 @@ for _, w in ipairs({ { 230, 'Rolandienne' }, { 235, 'Isakoth' }, { 241, 'Fhelm J
     eq(at10, true, w[2] .. ' sells Scroll of Instant Warp for 10 sparks');
     sparkn = sparkn or #v.stock;
     eq(#v.stock, sparkn, w[2] .. ' has the same stock as the other sparks vendors');
+end
+-- Only what CatsEye has: no vendor for content it hasn't confirmed, nothing above the level cap.
+for _, n in ipairs({ 'Theraisie', 'Falgima', 'Tya Padolih', 'Kindlix', 'Pyropox', 'Antonia', 'Ezura-Romazura' }) do
+    local seen = false;
+    for _, z in pairs(V.zones) do
+        for _, v in ipairs(z.vendors) do
+            if (v.name == n) then
+                seen = true;
+            end
+        end
+    end
+    eq(seen, false, n .. ' is not in the data');
+end
+for _, zid in ipairs({ 232, 236, 240 }) do
+    eq(find(zid, 'Curio Vendor Moogle') ~= nil, true, 'the Curio Vendor Moogle is in zone ' .. zid);
+end
+local function itemid(name)
+    for id, it in pairs(V.items) do
+        if (it[1] == name) then
+            return id;
+        end
+    end
+end
+for _, z in pairs(V.zones) do
+    for _, v in ipairs(z.vendors) do
+        eq(sells(v, 5106), false, v.name .. ' does not sell Inundation');
+        eq(sells(v, 28546), false, v.name .. ' does not sell the level 99 Capacity Ring');
+    end
+end
+local solby = assert(find(252, 'Solby-Maholby'), 'Solby-Maholby is in the data');
+eq(sells(solby, assert(itemid('Katon San'))), true, 'Solby-Maholby sells Katon San');
+local aisha = itemid('Aisha Ichi');
+eq(aisha == nil or not sells(solby, aisha), true, 'Solby-Maholby does not sell Aisha Ichi');
+for zid, z in pairs(V.zones) do
+    eq(#z.vendors > 0, true, 'zone ' .. zid .. ' has a vendor');
 end
 local nv, nitems = 0, 0;
 for zid, z in pairs(V.zones) do
