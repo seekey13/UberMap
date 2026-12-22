@@ -32,6 +32,14 @@ st.row = function (d, id, x, y, w, h, on, hov)
     chosen[id] = on;
     return row(d, id, x, y, w, h, on, hov);
 end
+-- The headings drawn in a frame, in order: the real one draws spaced letters,
+-- so what it writes cannot be read back from the draw list.
+local heads = { };
+local heading = st.heading;
+st.heading = function (d, x, y, text, ...)
+    table.insert(heads, text);
+    return heading(d, x, y, text, ...);
+end
 
 local src = assert(io.open('ubermap.lua', 'rb')):read('*a'):gsub('\r', '');
 local function cut(from, to)
@@ -39,7 +47,7 @@ local function cut(from, to)
     local i1 = assert(src:find(to, i0, true), to);
     return src:sub(i0, i1 - 1);
 end
-local code = cut('-- The vendors aboard a route whose chart is up', '\n--[[\n* The legend:')
+local code = cut('function VENDORS.aboard_of(zone)', '\n--[[\n* The legend:')
           .. cut('function ZONES.seat(view_w, view_h)', '\n--[[\n* The vendors on the sheet shown')
           .. '\nreturn VENDORS;';
 
@@ -68,7 +76,7 @@ local function chart(zid)
              z = { sheets = { { } } }, si = 1 };
 end
 local function draw()
-    calls, chosen = { }, { };
+    calls, chosen, heads = { }, { }, { };
     VENDORS.listed = false;
     VENDORS.aboard(0, 0, 1400, 800, mouse[1], mouse[2]);
 end
@@ -88,6 +96,8 @@ local air = chart(223);
 ui.zone = air;
 draw();
 assert(wrote('Vendors aboard') == false and wrote('No vendors aboard'));
+-- The one heading over the lot is still drawn, for the plate to hang from.
+assert(#heads == 1 and heads[1] == 'Vendors aboard');
 assert(VENDORS.listed == false);
 ui.gp_active = true;
 VENDORS.scroll = 50;
@@ -109,6 +119,8 @@ assert(#list == 2);
 draw();
 assert(wrote('Maera') and wrote('Rajmonda') and wrote('Items') and wrote('Food'));
 assert(VENDORS.listed == true);
+-- One zone, so the one heading over both.
+assert(#heads == 1 and heads[1] == 'Vendors aboard');
 
 -- A click on a row opens its panel and holds the map still; a second shuts it.
 local pitch = math.max(24, st.S(st.BODY) + st.S(8));
@@ -163,5 +175,78 @@ ZONES.act('down', 1400, 800);
 assert(VENDORS.gp_i == 2);
 draw();
 assert(#calls == 0);
+
+-- A ferry is a zone each way with a crew each way: no heading over the lot,
+-- but one over each crew with its zone's name, and every vendor written.
+ui.gp_active = false;
+VENDORS.sel, VENDORS.gp_i = nil, nil;
+mouse, clicked = { -100, -100 }, false;
+ship.dir = 0;
+local ferry = chart({ 220, 221 });
+ui.zone = ferry;
+local crew = { data.zones[220].vendors[1], data.zones[220].vendors[2],
+               data.zones[221].vendors[1], data.zones[221].vendors[2] };
+assert(#crew == 4 and data.zones[220].name == 'Ship bound for Selbina'
+       and data.zones[221].name == 'Ship bound for Mhaura');
+draw();
+assert(#heads == 2 and heads[1] == 'Ship bound for Selbina'
+       and heads[2] == 'Ship bound for Mhaura');
+assert(wrote('Vendors aboard') == false);
+for _, v in ipairs(crew) do
+    assert(wrote(v.name));
+end
+assert(VENDORS.listed == true);
+
+-- Rows sit below their headings: with a heading before rows 1 and 3, row i's
+-- top is the dock plus a pitch for each row above it and each heading at or
+-- above it.  A click inside row 3 opens the first vendor of the second zone,
+-- and a second shuts it.
+local function top(i)
+    return 60 + pitch * (i - 1 + ((i >= 3) and 2 or 1));
+end
+mouse = { 40, top(3) + 2 };
+clicked = true;
+draw();
+assert(VENDORS.sel ~= nil and VENDORS.sel.v == crew[3] and VENDORS.sel.zid == 221
+       and VENDORS.sel.zone == ferry and VENDORS.gp_i == 3);
+draw();
+assert(VENDORS.sel == nil and VENDORS.gp_i == 3);
+-- Row 2 is the last of the first zone, just above the second heading.
+mouse = { 40, top(2) + 2 };
+draw();
+assert(VENDORS.sel.v == crew[2] and VENDORS.sel.zid == 220 and VENDORS.gp_i == 2);
+clicked = false;
+
+-- The pad walks all four rows across both zones, wrapping, headings not being
+-- rows.
+VENDORS.sel, VENDORS.gp_i = nil, nil;
+mouse = { -100, -100 };
+ui.gp_active = true;
+ZONES.seat(1400, 800);
+assert(VENDORS.gp_i == 1 and VENDORS.sel.v == crew[1] and VENDORS.sel.zid == 220);
+ZONES.act('down', 1400, 800);
+ZONES.act('down', 1400, 800);
+assert(VENDORS.gp_i == 3 and VENDORS.sel.v == crew[3] and VENDORS.sel.zid == 221);
+ZONES.act('down', 1400, 800);
+ZONES.act('down', 1400, 800);
+assert(VENDORS.gp_i == 1 and VENDORS.sel.v == crew[1] and VENDORS.sel.zid == 220);
+ZONES.act('up', 1400, 800);
+assert(VENDORS.gp_i == 4 and VENDORS.sel.v == crew[4] and VENDORS.sel.zid == 221);
+ui.gp_active = false;
+
+-- Two zones with nobody aboard either way: the one heading and the plate's
+-- line, and the pad has nothing to walk.
+VENDORS.sel, VENDORS.gp_i = nil, nil;
+assert(data.zones[223] == nil and data.zones[224] == nil);
+ui.zone = chart({ 223, 224 });
+draw();
+assert(#heads == 1 and heads[1] == 'Vendors aboard' and wrote('No vendors aboard'));
+assert(VENDORS.listed == false);
+ui.gp_active = true;
+for _, act in ipairs({ 'down', 'up', 'a' }) do
+    ZONES.act(act, 1400, 800);
+end
+assert(VENDORS.sel == nil and VENDORS.gp_i == nil);
+ui.gp_active = false;
 
 print('test_aboard: ok');

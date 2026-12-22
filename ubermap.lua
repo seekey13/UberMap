@@ -2899,10 +2899,12 @@ function ROUTES.load()
     ROUTES.list = data;
     -- A route's chart joins the zone maps under the route's name, so going
     -- into it is going into a zone map.  Whether its art is on disk is
-    -- ZONES.get's to say, the first time the route is drawn.
+    -- ZONES.get's to say, the first time the route is drawn.  A ship that is
+    -- a zone each way names both, and the chart is the first one's.
     for _, r in ipairs(data) do
-        if (type(r.name) == 'string' and type(r.zone) == 'number') then
-            ZONES.extra[r.name] = { id = r.zone, span = r.span,
+        local zid = (type(r.zone) == 'table') and r.zone[1] or r.zone;
+        if (type(r.name) == 'string' and type(zid) == 'number') then
+            ZONES.extra[r.name] = { id = zid, span = r.span,
                                     sheets = { { map = r.map or 0 } } };
             r.handle = { route = r, label = r.name, time = r.time, x = 0, y = 0 };
         end
@@ -2936,16 +2938,76 @@ function ROUTES.marker(label)
 end
 
 --[[
+* The curves a route is drawn as, each { segs, a, b }: the Bezier curves that
+* make it, end to end, from marker a to marker b.  A route between two markers
+* is one curve: bent towards its 'bend' points, or led through its 'via'
+* points, both given against the line between the two.  A route with 'loops'
+* is a curve per loop, out from its one marker through the loop's points and
+* back to it.  Those are world pixels off the marker, since one marker gives
+* no line to measure against.  A world pixel (x, y) is put at
+* (x0 + x * k, y0 + y * k): on the screen, or with 0, 0, 1 in world pixels.
+--]]
+function ROUTES.curves(r, a, b, x0, y0, k)
+    local ax, ay = x0 + a.x * k, y0 + a.y * k;
+    if (r.loops ~= nil) then
+        local out = { };
+        for _, loop in ipairs(r.loops) do
+            local pts = { { ax, ay } };
+            for _, o in ipairs(loop) do
+                table.insert(pts, { ax + o[1] * k, ay + o[2] * k });
+            end
+            table.insert(pts, { ax, ay });
+            table.insert(out, { segs = mm.through(pts), a = a, b = a });
+        end
+        return out;
+    end
+    local pts = mm.route_points(ax, ay, x0 + b.x * k, y0 + b.y * k, r.via or r.bend);
+    return { { segs = (r.via ~= nil) and mm.through(pts) or { pts }, a = a, b = b } };
+end
+
+--[[
+* The world box a route's line keeps within, between its zone points rather
+* than any overview icon: what going back out of its chart frames.  Nil when a
+* point it names is not on the map being shown.
+--]]
+function ROUTES.box(r)
+    local function point(label)
+        for _, ic in ipairs(ICONS) do
+            if (ic.label == label and ic.time == ui.time and not OVERVIEW[ic.group]) then
+                return ic;
+            end
+        end
+        return nil;
+    end
+    local a = point(r.from);
+    local b = (r.loops ~= nil) and a or point(r.to);
+    if (a == nil or b == nil) then
+        return nil;
+    end
+    local x0, y0, x1, y1 = a.x, a.y, a.x, a.y;
+    for _, c in ipairs(ROUTES.curves(r, a, b, 0, 0, 1)) do
+        for _, p in ipairs(mm.trace_path(c.segs, 8)) do
+            x0, x1 = math.min(x0, p[1]), math.max(x1, p[1]);
+            y0, y1 = math.min(y0, p[2]), math.max(y1, p[2]);
+        end
+    end
+    return x0, y0, x1, y1;
+end
+
+--[[
 * Draws the routes on the map being looked at, under the markers.  Each stops
 * CLEAR short of the marker at either end, so neither the round points' empty
 * corners nor the nation art's border has a line running into it.  A route
 * fades back with its markers, but only once both of them have: one still lit
-* is where it goes.
+* is where it goes.  A route of loops is drawn only where its marker is the
+* zone point itself: zoomed out to the overview, its loops would hang off a
+* nation's or region's icon, nowhere near the water they go round.
 *
 * A route with a chart notes whether the cursor is on it, for ROUTES.settle to
 * weigh against the markers, and glows while it is the one pointed at: the
 * cursor's, as settled last frame, or the pad's landing.  A faded route, like
-* a faded marker, takes neither.
+* a faded marker, takes neither.  Its name goes over the middle of its first
+* curve on the view, and so does its handle.
 --]]
 function ROUTES.draw(origin_x, origin_y, view_w, view_h, over_map)
     local dl = imgui.GetWindowDrawList();
@@ -2957,87 +3019,102 @@ function ROUTES.draw(origin_x, origin_y, view_w, view_h, over_map)
     ROUTES.shown = { };
     for _, r in ipairs(ROUTES.list) do
         local a = (r.time == ui.time) and ROUTES.marker(r.from) or nil;
-        local b = (a ~= nil) and ROUTES.marker(r.to) or nil;
-        if (b ~= nil and b ~= a) then
-            local pts = mm.route_points(
-                mm.to_screen(a.x, ui.pan_x, ui.zoom, origin_x),
-                mm.to_screen(a.y, ui.pan_y, ui.zoom, origin_y),
-                mm.to_screen(b.x, ui.pan_x, ui.zoom, origin_x),
-                mm.to_screen(b.y, ui.pan_y, ui.zoom, origin_y), r.bend);
-            -- The curve never strays outside its points' box, so a route
-            -- whose box is off the view is not traced.
+        local b = nil;
+        if (r.loops ~= nil) then
+            b = (a ~= nil and not OVERVIEW[a.group]) and a or nil;
+        elseif (a ~= nil) then
+            b = ROUTES.marker(r.to);
+            b = (b ~= a) and b or nil;
+        end
+        local dim = (b ~= nil) and icon_dim(a) and icon_dim(b);
+        local h   = r.handle;
+        local can = b ~= nil and h ~= nil and not dim and ZONES.get(r.name) ~= nil;
+        -- One or the other, as a marker is lit: with the pad driving, a
+        -- cursor left over some other route would leave two looking equally
+        -- pressable.
+        local lit = can and ((ui.gp_active and ui.gp_icon == h)
+                             or (not ui.gp_active and ROUTES.hot == r));
+        -- Every curve's dashes, so the glow goes under all of their ink where
+        -- loops cross; and the first curve's middle, for the name.
+        local dashes, named = { }, nil;
+        for _, c in ipairs((b ~= nil) and ROUTES.curves(r, a, b, origin_x - ui.pan_x,
+                                                         origin_y - ui.pan_y, ui.zoom) or { }) do
+            -- A curve never strays outside its points' box, so one whose
+            -- box is off the view is not traced.
             local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge;
-            for _, p in ipairs(pts) do
-                x0, x1 = math.min(x0, p[1]), math.max(x1, p[1]);
-                y0, y1 = math.min(y0, p[2]), math.max(y1, p[2]);
+            for _, seg in ipairs(c.segs) do
+                for _, p in ipairs(seg) do
+                    x0, x1 = math.min(x0, p[1]), math.max(x1, p[1]);
+                    y0, y1 = math.min(y0, p[2]), math.max(y1, p[2]);
+                end
             end
-            if (x1 >= origin_x and x0 <= origin_x + view_w
-                and y1 >= origin_y and y0 <= origin_y + view_h) then
-                local poly = mm.trace(pts, ROUTES.STEP);
-                local s0 = mm.leave(poly, SCALE.px(a) / 2 + ROUTES.CLEAR,
-                                    a.border ~= false, false);
-                local s1 = mm.leave(poly, SCALE.px(b) / 2 + ROUTES.CLEAR,
-                                    b.border ~= false, true);
-                if (s0 ~= nil and s1 ~= nil and s1 > s0) then
-                    local dim = icon_dim(a) and icon_dim(b);
-                    local h   = r.handle;
-                    local can = h ~= nil and not dim and ZONES.get(r.name) ~= nil;
-                    -- The middle of what is drawn, which is where its name
-                    -- goes and where the pad steps to it.
-                    local mx, my = mm.poly_at(poly, (s0 + s1) / 2);
-                    if (can) then
-                        -- In world pixels, and left alone while a zone map is
-                        -- up: that zone's art is laid out round it.
+            local poly = (x1 >= origin_x and x0 <= origin_x + view_w
+                          and y1 >= origin_y and y0 <= origin_y + view_h)
+                         and mm.trace_path(c.segs, ROUTES.STEP) or nil;
+            local s0 = (poly ~= nil) and mm.leave(poly, SCALE.px(c.a) / 2 + ROUTES.CLEAR,
+                                                  c.a.border ~= false, false) or nil;
+            local s1 = (poly ~= nil) and mm.leave(poly, SCALE.px(c.b) / 2 + ROUTES.CLEAR,
+                                                  c.b.border ~= false, true) or nil;
+            if (s0 ~= nil and s1 ~= nil and s1 > s0) then
+                -- The middle of what is drawn, which is where its name goes
+                -- and where the pad steps to it.
+                local mx, my = mm.poly_at(poly, (s0 + s1) / 2);
+                local first = named == nil;
+                if (first) then
+                    named = { mx, my, poly, s0, s1 };
+                end
+                if (can) then
+                    -- In world pixels, and left alone while a zone map is up:
+                    -- that zone's art is laid out round it.
+                    if (first) then
                         if (ui.zone == nil) then
                             h.x = mm.to_map(mx, ui.pan_x, ui.zoom, origin_x);
                             h.y = mm.to_map(my, ui.pan_y, ui.zoom, origin_y);
                         end
                         table.insert(ROUTES.shown, h);
-                        if (not veto) then
-                            local d = mm.poly_dist(poly, mouse_x, mouse_y, s0, s1);
-                            if (d <= ROUTES.WIDTH / 2 + ROUTES.REACH
-                                and (under == nil or d < under_d)) then
-                                under, under_d = r, d;
-                            end
-                        end
                     end
-                    -- One or the other, as a marker is lit: with the pad
-                    -- driving, a cursor left over some other route would
-                    -- leave two looking equally pressable.
-                    local lit = can and ((ui.gp_active and ui.gp_icon == h)
-                                         or (not ui.gp_active and ROUTES.hot == r));
-                    local dashes = mm.dashes(poly, s0, s1, ROUTES.DASH, ROUTES.GAP);
-                    if (lit) then
-                        -- Past the dash's ends as well as its sides, so it
-                        -- rings each dash rather than striping it.
-                        for _, d in ipairs(dashes) do
-                            local dx, dy = d[3] - d[1], d[4] - d[2];
-                            local k = ROUTES.HALO / math.max(1e-6, math.sqrt(dx * dx + dy * dy));
-                            dl:AddLine({ d[1] - dx * k, d[2] - dy * k },
-                                       { d[3] + dx * k, d[4] + dy * k }, ROUTES.GLOW,
-                                       ROUTES.WIDTH + ROUTES.HALO * 2);
+                    if (not veto) then
+                        local d = mm.poly_dist(poly, mouse_x, mouse_y, s0, s1);
+                        if (d <= ROUTES.WIDTH / 2 + ROUTES.REACH
+                            and (under == nil or d < under_d)) then
+                            under, under_d = r, d;
                         end
-                    end
-                    local col = dim and ROUTES.INK_DIM or ROUTES.INK;
-                    for _, d in ipairs(dashes) do
-                        dl:AddLine({ d[1], d[2] }, { d[3], d[4] }, col, ROUTES.WIDTH);
-                    end
-                    if (lit) then
-                        -- Centred over the middle, and above the highest the
-                        -- line runs under it, so a slope does not cross it.
-                        local tw, th = text_size(r.name);
-                        local top = my;
-                        for _, p in ipairs(poly) do
-                            if (p[3] >= s0 and p[3] <= s1 and math.abs(p[1] - mx) <= tw / 2) then
-                                top = math.min(top, p[2]);
-                            end
-                        end
-                        outlined_text(dl, mx - tw / 2,
-                                      top - ROUTES.WIDTH / 2 - ROUTES.HALO - th - LABEL_GAP,
-                                      r.name);
                     end
                 end
+                for _, d in ipairs(mm.dashes(poly, s0, s1, ROUTES.DASH, ROUTES.GAP)) do
+                    dashes[#dashes + 1] = d;
+                end
             end
+        end
+        if (lit) then
+            -- Past the dash's ends as well as its sides, so it rings each
+            -- dash rather than striping it.
+            for _, d in ipairs(dashes) do
+                local dx, dy = d[3] - d[1], d[4] - d[2];
+                local k = ROUTES.HALO / math.max(1e-6, math.sqrt(dx * dx + dy * dy));
+                dl:AddLine({ d[1] - dx * k, d[2] - dy * k },
+                           { d[3] + dx * k, d[4] + dy * k }, ROUTES.GLOW,
+                           ROUTES.WIDTH + ROUTES.HALO * 2);
+            end
+        end
+        local col = dim and ROUTES.INK_DIM or ROUTES.INK;
+        for _, d in ipairs(dashes) do
+            dl:AddLine({ d[1], d[2] }, { d[3], d[4] }, col, ROUTES.WIDTH);
+        end
+        if (lit and named ~= nil) then
+            -- Centred over the middle, and above the highest the line runs
+            -- under it, so a slope does not cross it.
+            local mx, my, poly, s0, s1 = named[1], named[2], named[3], named[4], named[5];
+            local tw, th = text_size(r.name);
+            local top = my;
+            for _, p in ipairs(poly) do
+                if (p[3] >= s0 and p[3] <= s1 and math.abs(p[1] - mx) <= tw / 2) then
+                    top = math.min(top, p[2]);
+                end
+            end
+            outlined_text(dl, mx - tw / 2,
+                          top - ROUTES.WIDTH / 2 - ROUTES.HALO - th - LABEL_GAP,
+                          r.name);
         end
     end
     ROUTES.under = under;
@@ -4998,15 +5075,17 @@ function ZONES.leave(view_w, view_h)
         return;
     end
     local here = ZONES.view(view_w, view_h);
-    -- A route's chart goes back out to the route, its two ends framed and
-    -- neither faded back by a group's focus.
+    -- A route's chart goes back out to the route, the whole of its line
+    -- framed and neither end faded back by a group's focus.
     local r = zone.ic.route;
     local framed;
     if (r ~= nil) then
         ui.focus = nil;
-        framed = zoom_to_points(function (p)
-            return not OVERVIEW[p.group] and (p.label == r.from or p.label == r.to);
-        end, view_w, view_h);
+        local x0, y0, x1, y1 = ROUTES.box(r);
+        framed = x0 ~= nil;
+        if (framed) then
+            zoom_to_box(x0, y0, x1, y1, view_w, view_h);
+        end
     else
         framed = zoom_to_group(zone.ic.group, view_w, view_h);
     end
@@ -5881,12 +5960,24 @@ function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top
     end
 end
 
--- The vendors aboard a route whose chart is up, as lib/vendors.lua lists the
--- zone a passenger rides in, and that zone's id.
+--[[
+* The vendors aboard a route whose chart is up, as lib/vendors.lua lists the
+* zone a passenger rides in: a row { v, zid } each, the vendor and its zone's
+* id.  A ship that is a zone each way has a crew each way, and the route names
+* both zones; their vendors come in that order, and the second answer is true
+* to say each zone's want its name over them.
+--]]
 function VENDORS.aboard_of(zone)
-    local r = zone.ic.route;
-    local z = VENDORS.data.zones[r.zone];
-    return (z ~= nil) and z.vendors or { }, r.zone;
+    local r    = zone.ic.route;
+    local zids = (type(r.zone) == 'table') and r.zone or { r.zone };
+    local rows = { };
+    for _, zid in ipairs(zids) do
+        local z = VENDORS.data.zones[zid];
+        for _, v in ipairs((z ~= nil) and z.vendors or { }) do
+            rows[#rows + 1] = { v = v, zid = zid };
+        end
+    end
+    return rows, #zids > 1;
 end
 
 --[[
@@ -5894,11 +5985,11 @@ end
 * panel for nil, and makes it the pad's row.
 --]]
 function VENDORS.aboard_pick(zone, i)
-    local list, zid = VENDORS.aboard_of(zone);
-    local v = (i ~= nil) and list[i] or nil;
-    VENDORS.sel    = (v ~= nil) and { v = v, zid = zid, zone = zone } or nil;
+    local rows = VENDORS.aboard_of(zone);
+    local row  = (i ~= nil) and rows[i] or nil;
+    VENDORS.sel    = (row ~= nil) and { v = row.v, zid = row.zid, zone = zone } or nil;
     VENDORS.scroll = 0;
-    if (v ~= nil) then
+    if (row ~= nil) then
         VENDORS.gp_i = i;
     end
 end
@@ -5909,7 +6000,9 @@ end
 * it to be a point at.  A row per vendor: its colour, its name and what it
 * mostly sells.  Clicking a row opens its panel on the right, the same one a
 * point opens, and clicking it again shuts it; the open one's row is lit.
-* With nobody aboard, a line says so.  Drawn as the warp list is: one
+* With nobody aboard, a line says so.  A ship with a crew each way heads each
+* crew with its zone's name, as the warp list heads its kinds, in place of
+* the one heading over the lot.  Drawn as the warp list is: one
 * InvisibleButton over the plate takes the press, and rows are hit by hand.
 --]]
 function VENDORS.aboard(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y)
@@ -5917,42 +6010,65 @@ function VENDORS.aboard(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y)
     if (zone == nil or zone.dir ~= 0 or zone.ic.route == nil) then
         return;
     end
-    local list, zid = VENDORS.aboard_of(zone);
+    local rows, many = VENDORS.aboard_of(zone);
     local st      = ui.style;
     local pdl     = imgui.GetWindowDrawList();
     local font_px = st.S(st.BODY);
     local pitch   = math.max(POPUP_ROW, font_px + st.S(8));
     local face_on = st.push('text', font_px);
     local _, th   = imgui.CalcTextSize('Ag');
-    local head    = 'Vendors aboard';
     local none    = 'No vendors aboard';
     local dot_w   = st.S(16);
     local lab_x   = POPUP_PAD * 2 + dot_w;
-    local namew, kindw = (#list == 0) and (imgui.CalcTextSize(none)) or 0, 0;
-    for _, v in ipairs(list) do
-        namew = math.max(namew, (imgui.CalcTextSize(v.name)));
-        kindw = math.max(kindw, (imgui.CalcTextSize(VENDORS.lib.KIND_NAME[v.kind]
+    -- heads[i] is the heading over row i, if it has one; 'head' is the one
+    -- over the lot.
+    local heads, nheads = { }, 0;
+    local head = (not many or #rows == 0) and 'Vendors aboard' or nil;
+    for i, row in ipairs(rows) do
+        if (many and (i == 1 or rows[i - 1].zid ~= row.zid)) then
+            local z = VENDORS.data.zones[row.zid];
+            heads[i] = (z ~= nil and z.name) or ('Zone %d'):fmt(row.zid);
+            nheads = nheads + 1;
+        end
+    end
+    local namew, kindw = (#rows == 0) and (imgui.CalcTextSize(none)) or 0, 0;
+    for _, row in ipairs(rows) do
+        namew = math.max(namew, (imgui.CalcTextSize(row.v.name)));
+        kindw = math.max(kindw, (imgui.CalcTextSize(VENDORS.lib.KIND_NAME[row.v.kind]
                                                     or VENDORS.lib.KIND_NAME.other)));
     end
     local kind_x = lab_x + namew + POPUP_PAD * 2;
-    local w = math.max(kind_x + kindw + POPUP_PAD * 2,
-                       VENDORS.heading_w(st, head) + POPUP_PAD * 4 + st.S(24));
-    local h  = (math.max(1, #list) + 1) * pitch;
+    local w = kind_x + kindw + POPUP_PAD * 2;
+    for _, t in pairs(heads) do
+        w = math.max(w, VENDORS.heading_w(st, t) + POPUP_PAD * 4 + st.S(24));
+    end
+    if (head ~= nil) then
+        w = math.max(w, VENDORS.heading_w(st, head) + POPUP_PAD * 4 + st.S(24));
+    end
+    local h  = (math.max(1, #rows) + nheads + ((head ~= nil) and 1 or 0)) * pitch;
     local px = origin_x + UI_MARGIN;
     local py = mm.clamp_box(origin_y + (zone.dock_y or 0), h, origin_y, view_h);
     st.plate(pdl, px, py, w, h);
-    st.heading(pdl, px + POPUP_PAD * 2, py + pitch / 2, head, w - POPUP_PAD * 4);
     -- The rows wear the points' colours, so the legend comes up with them.
-    VENDORS.listed = VENDORS.listed or #list > 0;
+    VENDORS.listed = VENDORS.listed or #rows > 0;
 
     local veto = ui.warp_hot or ui.ctx_hot;
-    local sel  = (VENDORS.sel ~= nil) and VENDORS.sel.v or nil;
+    local sel  = VENDORS.sel;
     local hot  = nil;
-    local y    = py + pitch;
-    if (#list == 0) then
+    local y    = py;
+    if (head ~= nil) then
+        st.heading(pdl, px + POPUP_PAD * 2, y + pitch / 2, head, w - POPUP_PAD * 4);
+        y = y + pitch;
+    end
+    if (#rows == 0) then
         pdl:AddText({ px + lab_x, y + (pitch - th) / 2 - st.lift(th) }, st.u32(st.P.dim), none);
     end
-    for i, v in ipairs(list) do
+    for i, row in ipairs(rows) do
+        if (heads[i] ~= nil) then
+            st.heading(pdl, px + POPUP_PAD * 2, y + pitch / 2, heads[i], w - POPUP_PAD * 4);
+            y = y + pitch;
+        end
+        local v = row.v;
         local over = not veto and mouse_x >= px and mouse_x <= px + w
                      and mouse_y >= y and mouse_y < y + pitch;
         if (over) then
@@ -5961,7 +6077,8 @@ function VENDORS.aboard(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y)
         -- The open vendor's row, and the pad's even with its panel shut, so
         -- there is always a row saying where A will land.  With the pad
         -- driving, a cursor left over another row does not light it as well.
-        local chosen = v == sel or (ui.gp_active and i == VENDORS.gp_i);
+        local chosen = (sel ~= nil and sel.v == v and sel.zid == row.zid)
+                       or (ui.gp_active and i == VENDORS.gp_i);
         over = over and not ui.gp_active;
         st.row(pdl, '##ubermap_aboard.' .. i, px, y, w, pitch, chosen, over);
         pdl:AddCircleFilled({ px + POPUP_PAD + dot_w / 2, y + pitch / 2 }, st.S(4.5),
@@ -5981,7 +6098,8 @@ function VENDORS.aboard(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y)
     ui.hot = ui.hot or (not veto and mouse_x >= px and mouse_x <= px + w
                         and mouse_y >= py and mouse_y <= py + h);
     if (hot ~= nil and imgui.IsMouseClicked(0) and ui.ctx == nil) then
-        VENDORS.aboard_pick(zone, (list[hot] ~= sel) and hot or nil);
+        local open = sel ~= nil and sel.v == rows[hot].v and sel.zid == rows[hot].zid;
+        VENDORS.aboard_pick(zone, (not open) and hot or nil);
     end
 end
 
@@ -5993,16 +6111,17 @@ end
 * it sells a page at a time.
 --]]
 function VENDORS.aboard_act(zone, act)
-    local list = VENDORS.aboard_of(zone);
+    local rows = VENDORS.aboard_of(zone);
     -- Nobody aboard: nothing to walk, open or scroll.
-    if (#list == 0) then
+    if (#rows == 0) then
         return;
     end
     if (act == 'up' or act == 'down') then
-        VENDORS.aboard_pick(zone, (gpn.row(VENDORS.gp_i, #list, act)));
+        VENDORS.aboard_pick(zone, (gpn.row(VENDORS.gp_i, #rows, act)));
     elseif (act == 'a') then
-        local i = gpn.row(VENDORS.gp_i, #list, 'a');
-        local open = VENDORS.sel ~= nil and i ~= nil and VENDORS.sel.v == list[i];
+        local i = gpn.row(VENDORS.gp_i, #rows, 'a');
+        local sel = VENDORS.sel;
+        local open = sel ~= nil and i ~= nil and sel.v == rows[i].v and sel.zid == rows[i].zid;
         VENDORS.aboard_pick(zone, (not open) and i or nil);
     elseif ((act == 'left' or act == 'right') and VENDORS.sel ~= nil) then
         -- The panel holds it under what it has to scroll on its next draw.

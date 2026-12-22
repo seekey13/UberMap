@@ -119,9 +119,42 @@ assert(m.poly_dist(line, 50, 0, 60, 60) == math.huge);
 assert(near(m.poly_dist(poly, 50, -20, 0, poly[#poly][3]), 0, 0.2));
 assert(near(m.poly_dist(poly, 50, -30, 0, poly[#poly][3]), 10, 0.2));
 
+-- A curve through points passes through every one of them, in order: each
+-- piece runs from one point to the next, and the trace meets each in turn.
+local wavy = { { 0, 0 }, { 100, 50 }, { 200, 0 }, { 300, 80 } };
+local segs = m.through(wavy);
+assert(#segs == 3);
+for i, s in ipairs(segs) do
+    assert(#s == 4 and s[1][1] == wavy[i][1] and s[1][2] == wavy[i][2]
+           and s[4][1] == wavy[i + 1][1] and s[4][2] == wavy[i + 1][2]);
+end
+local path = m.trace_path(segs, 4);
+assert(path[1][3] == 0 and near(path[1][1], 0) and near(path[#path][1], 300) and near(path[#path][2], 80));
+for i = 2, #path do
+    local seg = path[i][3] - path[i - 1][3];
+    assert(seg > 0 and seg <= 4 + 1e-9);
+end
+for _, p in ipairs(wavy) do
+    assert(m.poly_dist(path, p[1], p[2], 0, path[#path][3]) < 1e-6);
+end
+-- Points on a line, however unevenly spaced, give that line, run one way: a
+-- centripetal spline neither doubles back nor overshoots between them.
+path = m.trace_path(m.through({ { 0, 0 }, { 1, 0 }, { 100, 0 }, { 104, 0 } }), 2);
+for i = 2, #path do
+    assert(near(path[i][2], 0) and path[i][1] >= path[i - 1][1] - 1e-9);
+end
+assert(near(path[#path][1], 104) and near(path[#path][3], 104, 1e-6));
+-- Two points are the straight line between them; a loop that ends where it
+-- starts comes back to it.
+path = m.trace_path(m.through({ { 0, 0 }, { 30, 40 } }), 4);
+assert(near(path[#path][3], 50, 1e-6));
+path = m.trace_path(m.through({ { 0, 0 }, { 50, 20 }, { 60, 60 }, { 0, 0 } }), 4);
+assert(near(path[#path][1], 0) and near(path[#path][2], 0));
+
 -- lib/routes.lua: every route joins two zone points on its own map, each
 -- in a group with an overview icon on that map, so it can be drawn at every
--- zoom, and its bends are { u, v } pairs.
+-- zoom, and its bends are { u, v } pairs.  A route of loops has one point and
+-- no 'to'.
 local data = assert(loadfile('lib/points.lua'))();
 local overview, points = { }, { };
 for _, g in ipairs(data.groups) do
@@ -134,11 +167,18 @@ for _, ic in ipairs(data.points) do
 end
 local routes = assert(loadfile('lib/routes.lua'))();
 assert(#routes > 0);
+local function pair(p)
+    return type(p) == 'table' and type(p[1]) == 'number' and type(p[2]) == 'number' and p[3] == nil;
+end
 for _, r in ipairs(routes) do
-    local name = ('%s - %s'):format(tostring(r.from), tostring(r.to));
+    local name = ('%s - %s'):format(tostring(r.from), tostring(r.to or 'loops'));
     assert(r.time == 'present' or r.time == 'past', name .. ': time');
     assert(type(r.kind) == 'string', name .. ': kind');
     assert(r.from ~= r.to, name .. ': joins a point to itself');
+    -- Two ends, or one and its loops; and one shape at most.
+    assert((r.to ~= nil) ~= (r.loops ~= nil), name .. ': a "to" or "loops", not both or neither');
+    assert(((r.bend and 1 or 0) + (r.via and 1 or 0) + (r.loops and 1 or 0)) <= 1,
+           name .. ': one of bend, via and loops');
     for _, label in ipairs({ r.from, r.to }) do
         local ic = points[r.time .. '|' .. label];
         assert(ic ~= nil, ('%s: no %s point %q'):format(name, r.time, label));
@@ -146,18 +186,37 @@ for _, r in ipairs(routes) do
                ('%s: %q has no overview icon'):format(name, ic.group));
     end
     for _, bend in ipairs(r.bend or { }) do
-        assert(type(bend[1]) == 'number' and type(bend[2]) == 'number' and bend[3] == nil,
-               name .. ': a bend is { u, v }');
+        assert(pair(bend), name .. ': a bend is { u, v }');
+    end
+    for _, p in ipairs(r.via or { }) do
+        assert(pair(p), name .. ': a via point is { u, v }');
+    end
+    if (r.loops ~= nil) then
+        assert(#r.loops > 0, name .. ': no loops');
+        for _, loop in ipairs(r.loops) do
+            assert(#loop > 0, name .. ': an empty loop');
+            for _, p in ipairs(loop) do
+                assert(pair(p), name .. ': a loop point is { x, y }');
+            end
+        end
     end
     -- A route with a chart: a name for it, the zone's id, its art on disk as
     -- the zone maps' is, and no name used twice, since it is the chart's key
-    -- among the zone maps.
+    -- among the zone maps.  A ship that is a zone each way names both, and
+    -- its chart is the first's.
     if (r.zone ~= nil) then
-        assert(type(r.zone) == 'number' and r.zone > 0, name .. ': zone');
+        local zids = (type(r.zone) == 'table') and r.zone or { r.zone };
+        assert(#zids > 0, name .. ': zone');
+        for i, zid in ipairs(zids) do
+            assert(type(zid) == 'number' and zid > 0, name .. ': zone');
+            for j = 1, i - 1 do
+                assert(zids[j] ~= zid, name .. ': a zone named twice');
+            end
+        end
         assert(type(r.name) == 'string' and r.name ~= '', name .. ': a route with a zone needs a name');
         assert(r.map == nil or (type(r.map) == 'number' and r.map >= 0), name .. ': map');
         assert(r.span == nil or (type(r.span) == 'number' and r.span > 0), name .. ': span');
-        local path = ('assets/zones/%d_%d.png'):format(r.zone, r.map or 0);
+        local path = ('assets/zones/%d_%d.png'):format(zids[1], r.map or 0);
         local f = io.open(path, 'rb');
         assert(f, ('%s: no chart at %s'):format(name, path));
         assert(f:read(8) == '\137PNG\r\n\26\n', path .. ' is not a PNG');
@@ -176,6 +235,18 @@ for _, r in ipairs(routes) do
 end
 -- The San d'Oria-Jeuno airship's chart is the game's map of the airship.
 assert(routes[1].zone == 223 and routes[1].name == "San d'Oria-Jeuno Airship");
+-- Every airship and ship a passenger rides has its route, under its zone's id.
+local charted = { };
+for _, r in ipairs(routes) do
+    for _, zid in ipairs((type(r.zone) == 'table') and r.zone or { r.zone }) do
+        charted[zid] = r;
+    end
+end
+for _, zid in ipairs({ 223, 224, 225, 226, 220, 221, 46, 47, 58, 59, 3 }) do
+    assert(charted[zid] ~= nil, ('no route rides zone %d'):format(zid));
+end
+assert(charted[220] == charted[221] and charted[46] == charted[47] and charted[58] == charted[59]);
+assert(charted[3].from == 'Bibiki Bay' and charted[3].loops ~= nil);
 
 -- ubermap.lua draws the routes over the world map and under its markers, and
 -- loads them softly like the other overlays.  A route is pointed at where no
@@ -368,12 +439,16 @@ assert(R.settle(jeuno) == jeuno and R.hot == nil);
 assert(R.settle(nil) == h and R.hot == air);
 -- Settled, it glows under its ink on the next frame, its name over its middle.
 look(1.0, 1400, 1060);
+-- Its own dashes, that is: the other routes in view stay plain.
+local function on_air(d)
+    return m.poly_dist(curve, (d[1] + d[3]) / 2, (d[2] + d[4]) / 2, 0, curve[#curve][3]) < 1;
+end
 local glow, ink = 0, 0;
 for _, d in ipairs(drawn) do
     if (d[5] == R.GLOW) then
         glow = glow + 1;
-        assert(d[6] == R.WIDTH + R.HALO * 2);
-    elseif (d[5] == R.INK) then
+        assert(d[6] == R.WIDTH + R.HALO * 2 and on_air(d));
+    elseif (d[5] == R.INK and on_air(d)) then
         ink = ink + 1;
     end
 end
@@ -410,6 +485,129 @@ look(0.35, 1400, 1060);
 assert(h.x == in_x);
 ui.zone = nil;
 art[air.name] = nil;
+
+--[[
+* The ferries and the Manaclipper, each drawn alone.  A ferry is led through
+* its 'via' points; the Manaclipper goes out round its loops from Bibiki Bay
+* and back.  Either takes the cursor on any of its line, and its handle sits
+* on its first curve.
+--]]
+local function route(name)
+    for _, r in ipairs(R.list) do
+        if (r.name == name) then
+            return r;
+        end
+    end
+    error('no route ' .. name);
+end
+local all = R.list;
+local ferry, mana = route('Selbina-Mhaura Ferry'), route('Manaclipper');
+-- A ferry that is a zone each way opens the outbound zone's chart.
+assert(ZONES.extra[ferry.name].id == 220 and ZONES.extra[mana.name].id == 3);
+
+-- Draws 'r' alone at 'zoom' over the middle of its box, with its chart on
+-- disk, and gives back its screen curves: those the handle and the cursor
+-- are measured against.
+local function alone(r, zoom)
+    R.list = { r };
+    art[r.name] = true;
+    look(1.0, 2700, 1500);
+    local x0, y0, x1, y1 = R.box(r);
+    look(zoom, (x0 + x1) / 2, (y0 + y1) / 2);
+    local a = R.marker(r.from);
+    local b = (r.loops ~= nil) and a or R.marker(r.to);
+    local paths = { };
+    for _, c in ipairs(R.curves(r, a, b, -ui.pan_x, -ui.pan_y, ui.zoom)) do
+        table.insert(paths, m.trace_path(c.segs, R.STEP));
+    end
+    return paths, x0, y0, x1, y1;
+end
+local function on_paths(paths, x, y)
+    local best = math.huge;
+    for _, p in ipairs(paths) do
+        best = math.min(best, m.poly_dist(p, x, y, 0, p[#p][3]));
+    end
+    return best;
+end
+
+-- The ferry runs through every via point, and its box holds the whole line
+-- with little to spare.
+ui.zoom = 1.0;
+local selbina, mhaura = R.marker('Selbina'), R.marker('Mhaura');
+local lane = m.route_points(selbina.x, selbina.y, mhaura.x, mhaura.y, ferry.via);
+assert(#lane == #ferry.via + 2);
+local world = m.trace_path(R.curves(ferry, selbina, mhaura, 0, 0, 1)[1].segs, 2);
+for _, p in ipairs(lane) do
+    assert(m.poly_dist(world, p[1], p[2], 0, world[#world][3]) < 1e-6);
+end
+local paths, x0, y0, x1, y1 = alone(ferry, 1.0);
+local lx0, ly0, lx1, ly1 = math.huge, math.huge, -math.huge, -math.huge;
+for _, p in ipairs(lane) do
+    lx0, lx1 = math.min(lx0, p[1]), math.max(lx1, p[1]);
+    ly0, ly1 = math.min(ly0, p[2]), math.max(ly1, p[2]);
+end
+local chord = math.sqrt((mhaura.x - selbina.x) ^ 2 + (mhaura.y - selbina.y) ^ 2);
+assert(x0 <= lx0 and y0 <= ly0 and x1 >= lx1 and y1 >= ly1);
+assert(lx0 - x0 < chord * 0.1 and ly0 - y0 < chord * 0.1
+       and x1 - lx1 < chord * 0.1 and y1 - ly1 < chord * 0.1);
+-- Drawn on that line, its handle on it too, and the cursor there finds it.
+assert(#drawn > 20 and #R.shown == 1 and R.shown[1] == ferry.handle);
+for _, d in ipairs(drawn) do
+    assert(on_paths(paths, d[1], d[2]) < 0.5 and on_paths(paths, d[3], d[4]) < 0.5);
+end
+hx, hy = on_screen(ferry.handle);
+assert(on_paths(paths, hx, hy) < 0.5);
+mouse = { hx, hy };
+look(ui.zoom, (x0 + x1) / 2, (y0 + y1) / 2);
+assert(R.under == ferry);
+mouse = { -1000, -1000 };
+
+-- The Manaclipper: one curve a loop, each out from Bibiki Bay and back to it,
+-- every loop point inside its box.
+local bibiki = R.marker('Bibiki Bay');
+local loops = R.curves(mana, bibiki, bibiki, 0, 0, 1);
+assert(#loops == #mana.loops and #loops > 1);
+for i, c in ipairs(loops) do
+    local p = m.trace_path(c.segs, 2);
+    assert(near(p[1][1], bibiki.x) and near(p[1][2], bibiki.y));
+    assert(near(p[#p][1], bibiki.x) and near(p[#p][2], bibiki.y));
+    for _, o in ipairs(mana.loops[i]) do
+        assert(m.poly_dist(p, bibiki.x + o[1], bibiki.y + o[2], 0, p[#p][3]) < 1e-6);
+    end
+end
+paths, x0, y0, x1, y1 = alone(mana, 1.0);
+for _, loop in ipairs(mana.loops) do
+    for _, o in ipairs(loop) do
+        local x, y = bibiki.x + o[1], bibiki.y + o[2];
+        assert(x0 <= x and x <= x1 and y0 <= y and y <= y1);
+    end
+end
+-- Zoomed in its loops are drawn, every dash on one of them, and its handle
+-- sits on the first..
+assert(#paths == #mana.loops and #drawn > 20);
+for _, d in ipairs(drawn) do
+    assert(on_paths(paths, d[1], d[2]) < 0.5 and on_paths(paths, d[3], d[4]) < 0.5);
+end
+assert(#R.shown == 1 and R.shown[1] == mana.handle);
+hx, hy = on_screen(mana.handle);
+assert(on_paths({ paths[1] }, hx, hy) < 0.5);
+-- ..and the cursor on the last loop finds it as well.
+local last = paths[#paths];
+local mid = last[math.floor(#last / 2)];
+mouse = { mid[1], mid[2] };
+look(ui.zoom, (x0 + x1) / 2, (y0 + y1) / 2);
+assert(R.under == mana);
+mouse = { -1000, -1000 };
+-- Zoomed out to the overview it is not drawn at all, nor pointed at: its
+-- loops would hang off the region's icon.
+look(0.35, (x0 + x1) / 2, (y0 + y1) / 2);
+assert(#drawn == 0 and #R.shown == 0 and R.under == nil);
+-- On the past map neither route has a box to frame.
+ui.time = 'past';
+assert(R.box(mana) == nil and R.box(ferry) == nil);
+ui.time = 'present';
+art[ferry.name], art[mana.name] = nil, nil;
+R.list = all;
 
 -- Two points of one city meet in one icon zoomed out, so there is nothing to
 -- draw between them there, though there is zoomed in.

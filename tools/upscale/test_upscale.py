@@ -258,6 +258,9 @@ return {
       bend = { { 0.5, 0.2 } } },
     { from = "C", to = "D", kind = "ship", zone = 220, map = 2 },
     { from = "E", to = "F", kind = "walk" },   -- zone = 1, in a comment
+    { from = "G", to = "H", kind = "ship", zone = { 46, 47 },
+      via = { { 0.5, -0.1 }, { 0.8, 0.2 } } },
+    { from = "I", kind = "ship", zone = 3, loops = { { { 10, 20 }, { 30, 5 } } } },
 }
 """
 
@@ -282,12 +285,16 @@ def test_warps(tmp):
     (sub / 'zonemaps.lua').write_text(FIXTURE, encoding='utf-8')
     (sub / 'routes.lua').write_text(ROUTES_FIXTURE, encoding='utf-8')
     keys = W.sheet_keys(sub / 'zonemaps.lua')
-    check('warps: a route naming a zone adds its chart, map 0 or its own, and one naming none adds nothing',
-          keys == ['5_1', '15_1', '29_0', '130_0', '130_3', '191_0', '220_2', '223_0'], str(keys))
+    check('warps: a route naming a zone adds its chart, map 0 or its own, the first of two zones, '
+          'and one naming none adds nothing',
+          keys == ['3_0', '5_1', '15_1', '29_0', '46_0', '130_0', '130_3', '191_0', '220_2', '223_0'],
+          str(keys))
     real = W.sheet_keys()
-    check('warps: the real zonemaps and routes have 155 sheets', len(real) == 155, str(len(real)))
+    check('warps: the real zonemaps and routes have 162 sheets', len(real) == 162, str(len(real)))
     check('warps: the real keys include the odd ones',
-          all(k in real for k in ('15_0', '238_1', '238_2', '191_0', '223_0')))
+          all(k in real for k in ('15_0', '238_1', '238_2', '191_0', '223_0', '220_0', '3_0')))
+    check('warps: a two-way ship\'s chart is its first zone\'s, not its second\'s',
+          all(k in real for k in ('46_0', '58_0')) and not any(k in real for k in ('47_0', '59_0', '221_0')))
 
 
 def test_edge_alpha(tmp):

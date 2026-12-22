@@ -687,6 +687,14 @@
   "replaced": "game",
   "source": "R:/CatsEyeXI/catseyexi-client/Vanacore/addons/ashita/UberMap/tools/upscale/build/aligned/213_0.png"
  },
+ "220_0": {
+  "ai_bytes": 3519760,
+  "ai_mtime": 1797977602,
+  "bytes": 409868,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/220_0.png"
+ },
  "223_0": {
   "ai_bytes": 3810633,
   "ai_mtime": 1797969734,
@@ -694,6 +702,30 @@
   "installed": "2026-12-22",
   "replaced": null,
   "source": "tools/upscale/build/user/223_0.png"
+ },
+ "224_0": {
+  "ai_bytes": 3765812,
+  "ai_mtime": 1797977602,
+  "bytes": 456271,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/224_0.png"
+ },
+ "225_0": {
+  "ai_bytes": 3696939,
+  "ai_mtime": 1797977602,
+  "bytes": 449963,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/225_0.png"
+ },
+ "226_0": {
+  "ai_bytes": 3617547,
+  "ai_mtime": 1797977602,
+  "bytes": 477990,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/226_0.png"
  },
  "230_0": {
   "ai_bytes": 5755889,
@@ -967,6 +999,14 @@
   "replaced": "game",
   "source": "R:/CatsEyeXI/catseyexi-client/Vanacore/addons/ashita/UberMap/tools/upscale/build/aligned/35_1-20261219-144719-940.png"
  },
+ "3_0": {
+  "ai_bytes": 6258056,
+  "ai_mtime": 1797977602,
+  "bytes": 928362,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/3_0.png"
+ },
  "45_0": {
   "ai_bytes": 5615425,
   "ai_mtime": 1797709924,
@@ -974,6 +1014,14 @@
   "installed": "2026-12-19",
   "replaced": "remapster",
   "source": "R:/CatsEyeXI/catseyexi-client/Vanacore/addons/ashita/UberMap/tools/upscale/build/aligned/45_0-20261219-144722-073.png"
+ },
+ "46_0": {
+  "ai_bytes": 5437781,
+  "ai_mtime": 1797977602,
+  "bytes": 608972,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/46_0.png"
  },
  "48_0": {
   "ai_bytes": 5238342,
@@ -1038,6 +1086,14 @@
   "installed": "2026-12-19",
   "replaced": "remapster",
   "source": "R:/CatsEyeXI/catseyexi-client/Vanacore/addons/ashita/UberMap/tools/upscale/build/aligned/54_10-20261219-143759-746.png"
+ },
+ "58_0": {
+  "ai_bytes": 5570245,
+  "ai_mtime": 1797977602,
+  "bytes": 670500,
+  "installed": "2026-12-22",
+  "replaced": null,
+  "source": "tools/upscale/build/user/58_0.png"
  },
  "5_0": {
   "ai_bytes": 5999369,

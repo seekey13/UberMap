@@ -31,6 +31,9 @@ PICKED = {'29_0': '29_1', '30_0': '30_1'}
 _ENTRY = re.compile(r'\["[^"]*"\]\s*=\s*\{\s*id\s*=\s*(\d+)')
 _ZONE = re.compile(r'\bzone\s*=\s*(\d+)')
 _MAP = re.compile(r'\bmap\s*=\s*(\d+)')
+# A route's zone, or the first of its zones: a ship that is a zone each way
+# names both, { going, coming }, and its chart is the first one's map.
+_ROUTE_ZONE = re.compile(r'\bzone\s*=\s*\{?\s*(\d+)')
 
 
 def key_order(k):
@@ -84,7 +87,8 @@ def _sheet_keys(path):
 @functools.lru_cache(maxsize=None)
 def _route_keys(path):
     """The charts of routes.lua's routes that name a zone: map 0 of it, or
-    the route's own 'map'.  Nothing for a missing file."""
+    the route's own 'map'; for a route naming two zones, the first one's.
+    Nothing for a missing file."""
     p = Path(path)
     if not p.exists():
         return ()
@@ -101,7 +105,7 @@ def _route_keys(path):
             break
         route = _block(body, j)
         pos = j + len(route)
-        zn = _ZONE.search(route)
+        zn = _ROUTE_ZONE.search(route)
         if zn:
             mp = _MAP.search(route)
             keys.add(f'{zn.group(1)}_{mp.group(1) if mp else 0}')

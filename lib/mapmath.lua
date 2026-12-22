@@ -173,10 +173,11 @@ end
 --[[
 * Travel routes.
 *
-* A route is a Bezier curve between two markers.  Its middle points are given
-* against the straight line joining the two (see lib/routes.lua), so it keeps
-* its shape whichever pair of markers it is drawn between and wherever they
-* are moved.  The work is done in screen pixels: a Bezier curve's points can be
+* A route is a Bezier curve between two markers, or a smooth curve through
+* points (M.through).  Its middle points are given against the straight line
+* joining the two (see lib/routes.lua), so it keeps its shape whichever pair of
+* markers it is drawn between and wherever they are moved.  The work is done
+* in screen pixels: a Bezier curve's points can be
 * carried to the screen before it is drawn, and the dashes are a screen size,
 * the same at every zoom the way the labels are.
 --]]
@@ -185,7 +186,8 @@ end
 * The curve's points, ends included, for a route from (ax, ay) to (bx, by).
 * Each bend is { u, v }: u is how far along the line from a to b, and v how far
 * off it to the left of travel, both as fractions of its length.  No bend is a
-* straight line, one an arc and two an S.
+* straight line, one an arc and two an S.  A route's 'via' points are given
+* the same way, for M.through.
 --]]
 function M.route_points(ax, ay, bx, by, bend)
     local dx, dy = bx - ax, by - ay;
@@ -237,6 +239,61 @@ function M.trace(pts, step)
         end
         poly[i + 1] = { x, y, s };
         px, py = x, y;
+    end
+    return poly;
+end
+
+--[[
+* A smooth curve through every one of 'pts', as the cubic Bezier curves that
+* join each point to the next, each { p, c0, c1, q } as M.bezier takes it.  A
+* centripetal Catmull-Rom spline, which neither loops nor cusps between two
+* points however unevenly they are spaced.  Each end is given a neighbour
+* mirrored through it, so the curve leaves its first point heading for the
+* second.  Like a Bezier curve, each piece stays inside its points' box.
+--]]
+function M.through(pts)
+    local n = #pts;
+    local function at(i)
+        if (i < 1) then
+            return { 2 * pts[1][1] - pts[2][1], 2 * pts[1][2] - pts[2][2] };
+        elseif (i > n) then
+            return { 2 * pts[n][1] - pts[n - 1][1], 2 * pts[n][2] - pts[n - 1][2] };
+        end
+        return pts[i];
+    end
+    -- The root of the distance between two points: what makes it centripetal.
+    local function root(p, q)
+        return math.max(1e-6, math.sqrt(math.sqrt((q[1] - p[1]) ^ 2 + (q[2] - p[2]) ^ 2)));
+    end
+    local segs = { };
+    for i = 1, n - 1 do
+        local p0, p1, p2, p3 = at(i - 1), pts[i], pts[i + 1], at(i + 2);
+        local d1, d2, d3 = root(p0, p1), root(p1, p2), root(p2, p3);
+        local c0, c1 = { }, { };
+        for k = 1, 2 do
+            c0[k] = (d1 * d1 * p2[k] - d2 * d2 * p0[k]
+                     + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1[k]) / (3 * d1 * (d1 + d2));
+            c1[k] = (d3 * d3 * p1[k] - d2 * d2 * p3[k]
+                     + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2[k]) / (3 * d3 * (d3 + d2));
+        end
+        segs[i] = { { p1[1], p1[2] }, c0, c1, { p2[1], p2[2] } };
+    end
+    return segs;
+end
+
+--[[
+* Bezier curves laid end to end, as M.through gives them, as one polyline the
+* way M.trace gives a single curve: s runs on from each curve into the next.
+--]]
+function M.trace_path(segs, step)
+    local poly = { };
+    for _, pts in ipairs(segs) do
+        local part = M.trace(pts, step);
+        local base = (#poly > 0) and poly[#poly][3] or 0;
+        for j = (#poly > 0) and 2 or 1, #part do
+            local p = part[j];
+            poly[#poly + 1] = { p[1], p[2], base + p[3] };
+        end
     end
     return poly;
 end
