@@ -19,7 +19,7 @@
 
 addon.name    = 'UberMap';
 addon.author  = 'Seekey';
-addon.version = '1.5';
+addon.version = '1.6';
 addon.desc    = 'Displays the server map, automatically on Home Point interaction.';
 
 require('common');
@@ -44,6 +44,8 @@ local d3d8dev = d3d.get_device();
 -- MapBind does.
 ffi.cdef[[
     void __stdcall keybd_event(uint8_t vk, uint8_t scan, uint32_t flags, uintptr_t extra);
+    int16_t __stdcall GetAsyncKeyState(int vk);
+    int __stdcall GetSystemMetrics(int index);
 ]]
 
 -- A library that will not load leaves its feature off rather than the addon.
@@ -53,6 +55,58 @@ local function try_load(name)
 end
 
 local user32 = try_load('user32');
+
+--[[
+* Lets go of a mouse button ImGui still has held after the hand has let go.
+*
+* While ImGui has a button down that was pressed outside its windows, no window
+* counts as under the mouse: the map draws on but lights nothing and takes no
+* click, and every other addon's window is the same.  A press whose release the
+* game kept for itself leaves ImGui that way until the same button is pressed
+* again -- a right-click on the map was the only way out.  So the buttons
+* themselves are asked, and a release ImGui missed is handed to it.  One it
+* already has queued makes this a no-op: ImGui drops a button event that
+* repeats the last one queued for that button.
+*
+* Only a press outside ImGui's windows is asked about.  One on a window --
+* the map, a panel, anyone's -- VanaCore's mouse hook swallows before Windows
+* records it and hands to ImGui itself, so GetAsyncKeyState reads that button
+* as up for as long as it is held.  Letting go of it here ended every drag on
+* its first frame.  io.WantCaptureMouse is ImGui's word for which it is: true
+* while the button held was pressed on one of its windows, false while it is
+* one pressed outside them.
+*
+* Asked only of the buttons ImGui has down, which outside a press is none.
+--]]
+local unstick_mouse;
+do
+    -- ImGui's buttons in order: left, right, middle, X1, X2.
+    local VK = { [0] = 0x01, 0x02, 0x04, 0x05, 0x06 };
+    local SM_SWAPBUTTON = 23;
+    function unstick_mouse()
+        if (user32 == nil) then
+            return;
+        end
+        local io, swap = nil, nil;
+        for b = 0, 4 do
+            if (imgui.IsMouseDown(b)) then
+                io = io or imgui.GetIO();
+                if (io.WantCaptureMouse) then
+                    return;
+                end
+                -- GetAsyncKeyState reads the physical buttons, so with them
+                -- swapped in Windows the logical left is the physical right.
+                if (swap == nil) then
+                    swap = user32.GetSystemMetrics(SM_SWAPBUTTON) ~= 0;
+                end
+                local vk = VK[(swap and b < 2) and (1 - b) or b];
+                if (bit.band(user32.GetAsyncKeyState(vk), 0x8000) == 0) then
+                    io:AddMouseButtonEvent(b, false);
+                end
+            end
+        end
+    end
+end
 
 -- The two times of the world, each its own image with its own pixel size.  Map
 -- coordinates - the numbers on every point row and the readout in the corner -
@@ -522,6 +576,11 @@ local default_settings = T{
     -- mob, Too Weak grey through Incredibly Tough red.  Off by default, so the
     -- line wears the map's own text colours until asked not to.
     level_con = false,
+    -- A small point on a zone map for every vendor, coloured by what it
+    -- sells.  On by default: where to buy things is the next thing a town map
+    -- is for.  Off leaves the zone map to its warps; a search for an item
+    -- still puts its sellers' points up, since that is what was asked for.
+    vendors   = true,
 };
 -- Loaded from a copy of the defaults, because the library hands its own default
 -- table back for a key the file has no entry for: without the copy the first
@@ -766,6 +825,7 @@ local ui = T{
     search_blur = false,     -- take it back off the search box on the next frame
     hot         = false,     -- cursor was over a widget, not the map
     config      = false,     -- the config panel is on screen
+    cfg_rect    = nil,       -- and where, this frame: { x, y, w, h }
     cfg_dirty   = false,     -- a picker on the config strip has been moved
     cfg_typing  = false,     -- a slider's typed number held the keyboard on the last frame
     dragging    = false,
@@ -1429,6 +1489,47 @@ do
 end
 
 --[[
+* Vendors: every shop NPC, out of lib/vendors.lua, which tools/vendors.lua
+* writes from the server's own shop scripts.  Each is a small point on its zone
+* map, coloured by what it mostly sells, and the search box finds who sells an
+* item: lib/vendor.lua holds the rules; this holds the data, the drawing and
+* the list.
+*
+* A query only searches the items once no point on the map is named by it, the
+* way spelling is only forgiven then: 'bastok' is still the Bastok zones, and
+* 'poison' -- which names no zone -- is who sells Poison.  While it does, the
+* zones those vendors stand in are the search's hits, and the list down the
+* left names each vendor with its grid reference.
+*
+* One table rather than a local apiece, for the reason LEVELS is one.
+--]]
+local VENDORS = {
+    lib  = require('lib.vendor'),
+    data = nil,
+    idx  = nil,     -- the search index, built at the first search
+    q    = false,   -- the query 'res' answers
+    res  = nil,     -- lib.vendor.search's answer for q, or nil
+    hot  = nil,     -- the point under the cursor this frame: { v, x, y, r }
+    focus = nil,    -- the vendor a click on the list glided in to
+    sel  = nil,     -- the vendor whose panel is open: { v, zid, zone }
+    press = nil,    -- the vendor a press landed on, acted on at release
+    scroll = 0,     -- how far the open panel's stock is scrolled, in pixels
+    drawn = 0,      -- points drawn this frame, which is what puts the legend up
+    go   = nil,     -- a list row waiting on the past/present switch
+    shown = 0,      -- rows the list showed, and how many it left off
+    MAX_PANEL_W = 0.4,  -- the list's widest, as a share of the view
+};
+do
+    local ok, data = pcall(require, 'lib.vendors');
+    if (not ok or type(data) ~= 'table' or type(data.zones) ~= 'table') then
+        print(chat.header(addon.name):append(chat.error(
+            ('Failed to load lib/vendors.lua: vendor points are off (%s)'):fmt(tostring(data)))));
+        data = { items = { }, zones = { } };
+    end
+    VENDORS.data = data;
+end
+
+--[[
 * The levels the search box names, as lo, hi, or nil while it holds a name.
 * Parsed once per change of the text or of the player's level -- a bare 'lv'
 * means the latter -- rather than per marker per frame.
@@ -1484,9 +1585,22 @@ local function search_prep(q)
                 break;
             end
         end
-        search_cache = { q = q, fuzzy = fuzzy, hits = { } };
+        -- Nothing on the map is named this, so it may be an item: a query a
+        -- vendor answers is taken at its word, so nothing is forgiven either.
+        local items = fuzzy and VENDORS.query(q) or nil;
+        search_cache = { q = q, fuzzy = fuzzy and items == nil, items = items, hits = { } };
     end
     return search_cache.fuzzy;
+end
+
+-- The vendor search's answer while the box holds an item, else nil.
+function VENDORS.active()
+    local q = search_query();
+    -- A level query leaves the cache on whatever came before it.
+    if (q == '' or search_prep(q) or search_cache.q ~= q) then
+        return nil;
+    end
+    return search_cache.items;
 end
 
 local function label_hit(label, q)
@@ -1500,6 +1614,10 @@ local function label_hit(label, q)
         return LEVELS.lib.hit(LEVELS.data.zones[label], lo, hi);
     end
     local fuzzy = search_prep(q);
+    -- An item answers for the zones its sellers stand in.
+    if (search_cache.items ~= nil) then
+        return search_cache.items.lit[label] == true;
+    end
     local hit = search_cache.hits[label];
     if (hit == nil) then
         hit = fz.match(q, label:lower(), fuzzy);
@@ -1844,6 +1962,49 @@ function ZONES.load()
     ZONES.cache = { };
 end
 ZONES.load();
+
+--[[
+* The vendor search's index, built the first time a search asks for it: each
+* item named the way the game client names it, which is what the player types,
+* and the vendors joined to the zone map sheets they stand on.  An item the
+* client cannot name keeps the name the server's data gives it.
+--]]
+function VENDORS.index()
+    if (VENDORS.idx == nil) then
+        local res = AshitaCore:GetResourceManager();
+        VENDORS.idx = VENDORS.lib.index(VENDORS.data, function (id)
+            local ok, item = pcall(res.GetItemById, res, id);
+            if (not ok or item == nil) then
+                return nil, nil;
+            end
+            return item.Name and item.Name[1] or nil,
+                   item.LogNameSingular and item.LogNameSingular[1] or nil;
+        end);
+        VENDORS.joined = VENDORS.lib.sheets(ZONES.data, zg);
+    end
+    return VENDORS.idx;
+end
+
+-- Who sells what q names, as lib.vendor.search answers it, or nil.  Asked
+-- once per change of the text, through search_prep's cache.
+function VENDORS.query(q)
+    if (VENDORS.q ~= q) then
+        VENDORS.q   = q;
+        VENDORS.res = VENDORS.lib.search(VENDORS.index(), VENDORS.joined, q);
+        -- Which rows have a point to go to, on either map: a vendor on a ship
+        -- or in Western Adoulin is listed, but a click on it has nowhere to go.
+        local points = { };
+        for _, ic in ipairs(ICONS) do
+            if (not OVERVIEW[ic.group]) then
+                points[ic.label] = true;
+            end
+        end
+        for _, r in ipairs((VENDORS.res ~= nil) and VENDORS.res.rows or { }) do
+            r.point = points[r.label] == true;
+        end
+    end
+    return VENDORS.res;
+end
 
 --[[
 * A point's zone map as { entry, sheets }, keeping only the sheets whose art is
@@ -4580,14 +4741,21 @@ end
 --[[
 * Glides into a point's zone map.  Answers false, and changes nothing, when the
 * point has no art or its art will not load: the caller opens the warp list on
-* the world map instead, as it always has.
+* the world map instead, as it always has.  'want', a sheet key, opens on that
+* sheet rather than the one the zone would pick: a vendor in the list is on
+* the sheet it is on, wherever the player stands.
 --]]
-function ZONES.enter(ic, view_w, view_h)
+function ZONES.enter(ic, view_w, view_h, want)
     local z = (ic ~= nil) and ZONES.get(ic.label) or nil;
     if (z == nil) then
         return false;
     end
     local si = zg.open_sheet(z.entry, z.sheets, ZONES.here(z), ZONES.last[ic.label]) or 1;
+    for i, s in ipairs(z.sheets) do
+        if (s.key == want) then
+            si = i;
+        end
+    end
     -- The art is what the glide lands on, so it is loaded now if hovering did
     -- not get to it.
     if (ZONES.texture(z.sheets[si]) == nil) then
@@ -5179,6 +5347,586 @@ function ZONES.act(act, view_w, view_h)
 end
 
 --[[
+* The vendors on the sheet shown, as small points coloured by what each mostly
+* sells, under the warp markers: a point is a place to walk to, a marker a
+* place to go from, and the marker is the one a click acts on.  The same size
+* at every zoom, a step under the markers, on a dark ring so each reads over
+* any colour of parchment.
+*
+* While the search box holds an item, its sellers grow and every other point
+* steps back; with Vendor Points off, the sellers are the only points drawn.
+* The point under the cursor is only noted here: its label and its click wait
+* for VENDORS.after, once the markers have said whether one of them is over it.
+--]]
+function VENDORS.dots(origin_x, origin_y, view_w, view_h, over_map)
+    VENDORS.hot, VENDORS.lit, VENDORS.drawn = nil, nil, 0;
+    local zone = ui.zone;
+    if (zone == nil) then
+        VENDORS.focus, VENDORS.sel, VENDORS.press = nil, nil, nil;
+        return;
+    end
+    -- A panel left open in another zone has nothing to do with this one.
+    if (VENDORS.sel ~= nil and VENDORS.sel.zone ~= zone) then
+        VENDORS.sel = nil;
+    end
+    local sel = (VENDORS.sel ~= nil) and VENDORS.sel.v or nil;
+    local res = VENDORS.active();
+    if (zone.a <= 0 or (not cfg.vendors and res == nil)) then
+        return;
+    end
+    local s    = zone.z.sheets[zone.si];
+    local list = VENDORS.lib.on_sheet(VENDORS.data, s.zone, s.map);
+    if (#list == 0) then
+        return;
+    end
+    local st = ui.style;
+    local dl = imgui.GetWindowDrawList();
+    local mouse_x, mouse_y = imgui.GetMousePos();
+    local r    = ZONES.rect(zone);
+    local base = math.max(3, SCALE.px(zone.ic) * 0.16);
+    -- Nor while a drag pans the art under the cursor, which would flick the
+    -- ring and name on and off as points slid past it.
+    local veto = ui.warp_hot or ui.ctx_hot or zone.dir ~= 0 or ui.gp_active or ui.dragging;
+    local hot, hot_d, lit = nil, nil, { };
+    for _, v in ipairs(list) do
+        local on = (res ~= nil) and VENDORS.lib.sells(v, res.set);
+        if (cfg.vendors or on) then
+            local wx, wy = mm.uv_to_world(r, v.xy[1], v.xy[2]);
+            local p = { v = v, x = mm.to_screen(wx, ui.pan_x, ui.zoom, origin_x),
+                        y = mm.to_screen(wy, ui.pan_y, ui.zoom, origin_y),
+                        r = on and base * 1.5 or base };
+            local a = zone.a * ((res ~= nil and not on) and 0.35 or 1);
+            dl:AddCircleFilled({ p.x, p.y }, p.r + 1.5, st.u32(st.P.well, 0.9 * a), 16);
+            dl:AddCircleFilled({ p.x, p.y }, p.r,
+                               st.u32(VENDORS.lib.COLOR[v.kind] or VENDORS.lib.COLOR.other, a), 16);
+            VENDORS.drawn = VENDORS.drawn + 1;
+            if (on or v == VENDORS.focus or v == sel) then
+                table.insert(lit, p);
+            end
+            if (over_map and not veto) then
+                local d = (mouse_x - p.x) ^ 2 + (mouse_y - p.y) ^ 2;
+                if (d <= (p.r + 4) ^ 2 and (hot == nil or d < hot_d)) then
+                    hot, hot_d = p, d;
+                end
+            end
+        end
+    end
+    VENDORS.hot, VENDORS.lit = hot, lit;
+end
+
+--[[
+* Over the markers: the searched-for sellers ringed and named, the one the
+* list glided in to and the one whose panel is open ringed white, and the
+* point under the cursor -- unless a warp marker is over it, which takes the
+* hover -- ringed white and named.
+*
+* A click on a point opens its panel, and a second click on it shuts it.
+* Taken at release on the point pressed, the way a warp marker sends, so a
+* drag that starts on a point still pans.  Ctrl is the editor's chord.
+--]]
+function VENDORS.after()
+    local zone = ui.zone;
+    if (zone == nil or zone.dir ~= 0 or VENDORS.lit == nil) then
+        VENDORS.press = nil;
+        return;
+    end
+    local sel = (VENDORS.sel ~= nil) and VENDORS.sel.v or nil;
+    local st  = ui.style;
+    local dl  = imgui.GetWindowDrawList();
+    local hot = (zone.hot_i == nil) and VENDORS.hot or nil;
+    local function ring(p, col)
+        dl:AddCircle({ p.x, p.y }, p.r + 2.5, st.u32(col), 16, 2);
+    end
+    local function name(p)
+        local tw, th = text_size(p.v.name);
+        outlined_text(dl, p.x - tw / 2, p.y - p.r - 3 - th - LABEL_GAP, p.v.name);
+    end
+    for _, p in ipairs(VENDORS.lit) do
+        ring(p, (p.v == VENDORS.focus or p.v == sel) and st.P.white or st.P.accent2);
+        if (hot == nil or hot.v ~= p.v) then
+            name(p);
+        end
+    end
+    if (hot ~= nil) then
+        ring(hot, st.P.white);
+        name(hot);
+    end
+
+    if (imgui.IsMouseClicked(0)) then
+        VENDORS.press = (hot ~= nil and not imgui.GetIO().KeyCtrl) and hot.v or nil;
+    end
+    if (ui.dragging) then
+        VENDORS.press = nil;
+    end
+    if (VENDORS.press ~= nil and imgui.IsMouseReleased(0)) then
+        if (hot ~= nil and hot.v == VENDORS.press) then
+            if (hot.v == sel) then
+                VENDORS.sel = nil;
+            else
+                VENDORS.sel    = { v = hot.v, zid = zone.z.sheets[zone.si].zone, zone = zone };
+                VENDORS.scroll = 0;
+            end
+        end
+        VENDORS.press = nil;
+    end
+end
+
+--[[
+* Takes the view to a row of the list: glides into the zone map of the point
+* it names, on the sheet the vendor stands on, with that vendor ringed.  A zone
+* on the other of the two maps switches to it first, and goes on next frame
+* once it has; a point with no zone map is framed on the world map instead.
+--]]
+function VENDORS.send(row, view_w, view_h)
+    local ic, other = nil, nil;
+    for _, p in ipairs(ICONS) do
+        if (p.label == row.label and not OVERVIEW[p.group]) then
+            if (p.time == ui.time) then
+                ic = p;
+                break;
+            end
+            other = other or p;
+        end
+    end
+    if (ic == nil) then
+        if (other ~= nil) then
+            ui.next_time = other.time;
+            VENDORS.go   = row;
+        end
+        return;
+    end
+    local want = (row.v.map ~= nil) and VENDORS.lib.key(row.zid, row.v.map) or nil;
+    if (ZONES.enter(ic, view_w, view_h, want)) then
+        VENDORS.focus = row.v;
+    else
+        zoom_to_points(function (p) return p == ic; end, view_w, view_h);
+    end
+end
+
+--[[
+* The list of who sells what the search box names, docked down the left under
+* the toolbar on the world map: a heading per item, then a row per vendor --
+* its point's colour, 'Aroro - Port Windurst', its grid reference and its price.
+* Clicking a row goes to it.  Cut to the height there is room for, with a line
+* saying how many it left off, and under that what a resale price's '*' means
+* while a row shown has one.  Drawn as the warp list is: one InvisibleButton
+* over the plate takes the press, and rows are hit by hand.
+--]]
+function VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, top, row_h)
+    VENDORS.panel_hot, VENDORS.listed = false, false;
+    -- A row that waited on the past/present switch goes the frame after it,
+    -- or not at all: kept any longer, it would go off long after the click.
+    local go = VENDORS.go;
+    VENDORS.go = nil;
+    if (ui.zone ~= nil) then
+        return;
+    end
+    if (go ~= nil) then
+        VENDORS.send(go, view_w, view_h);
+        return;
+    end
+    local res = VENDORS.active();
+    if (ui.edit or res == nil or #res.rows == 0) then
+        return;
+    end
+    local st      = ui.style;
+    local pdl     = imgui.GetWindowDrawList();
+    local font_px = st.S(st.BODY);
+    local pitch   = math.max(POPUP_ROW, font_px + st.S(8));
+    local face_on = st.push('text', font_px);
+    local _, th   = imgui.CalcTextSize('Ag');
+
+    -- What fits between the toolbar and the favorites heart in the corner, or
+    -- the favorites list over it while that is open, which draw_favs grows
+    -- up from the heart at this same face and pitch.
+    local room  = view_h - top - UI_MARGIN * 2 - row_h - POPUP_GAP;
+    if (ui.favs_open and not cfg.widget) then
+        room = room - fav_metrics(nil, pitch).h - POPUP_GAP;
+    end
+    -- A line kept back for the resale note while any row could need it.
+    local lines = math.max(2, math.floor(room / pitch) - (res.resale and 1 or 0));
+    local shown = { };
+    local used  = 0;
+    local foot  = nil;
+    for i, r in ipairs(res.rows) do
+        local need = r.head and 2 or 1;
+        -- A line kept back for the count, unless this is the last row.  The
+        -- first item and its seller always show, however short the room: a
+        -- plate holding only the count would list no one.
+        if (#shown > 0 and used + need > lines - ((i < #res.rows) and 1 or 0)) then
+            break;
+        end
+        used = used + need;
+        table.insert(shown, r);
+        if (r.resale) then
+            foot = VENDORS.lib.RESALE_NOTE;
+        end
+    end
+    local more = #res.rows - #shown;
+
+    local dot_w = st.S(16);
+    local labw, posw, pricew = 0, 0, 0;
+    for _, r in ipairs(shown) do
+        labw = math.max(labw, (imgui.CalcTextSize(VENDORS.lib.row_text(r))));
+        if (r.v.pos ~= nil) then
+            posw = math.max(posw, (imgui.CalcTextSize(r.v.pos)));
+        end
+        if (r.price ~= nil) then
+            pricew = math.max(pricew, (imgui.CalcTextSize(r.price)));
+        end
+    end
+    local more_text = (more > 0) and ('+ %d more: type more of the name'):fmt(more) or nil;
+    local lab_x   = POPUP_PAD * 2 + dot_w;
+    local pos_x   = lab_x + labw + POPUP_PAD * 2;
+    local price_x = pos_x + posw + POPUP_PAD * 2;
+    local w = price_x + pricew + POPUP_PAD * 2;
+    for _, t in ipairs({ more_text or '', foot or '' }) do
+        w = math.max(w, lab_x + (imgui.CalcTextSize(t)) + POPUP_PAD * 2);
+    end
+    for _, r in ipairs(shown) do
+        if (r.head) then
+            w = math.max(w, st.measure(r.item:upper(), 'semi_italic', st.S(st.SMALL))
+                            + #r.item * math.max(1, st.S(1.2)) + POPUP_PAD * 4 + st.S(24));
+        end
+    end
+    local h  = (used + ((more > 0) and 1 or 0) + (foot and 1 or 0)) * pitch;
+    local px = origin_x + UI_MARGIN;
+    local py = origin_y + top;
+    st.plate(pdl, px, py, w, h);
+    -- The rows wear the points' colours, so the legend comes up with them.
+    VENDORS.listed = true;
+
+    local veto = ui.warp_hot or ui.ctx_hot;
+    local hot  = nil;
+    local y    = py;
+    for i, r in ipairs(shown) do
+        if (r.head) then
+            st.heading(pdl, px + POPUP_PAD * 2, y + pitch / 2, r.item, w - POPUP_PAD * 4);
+            y = y + pitch;
+        end
+        -- A row with no point to go to is listed dim and takes no click.
+        local over = not veto and r.point and mouse_x >= px and mouse_x <= px + w
+                     and mouse_y >= y and mouse_y < y + pitch;
+        if (over) then
+            hot = r;
+        end
+        st.row(pdl, '##ubermap_vendors.' .. i, px, y, w, pitch, false, over);
+        pdl:AddCircleFilled({ px + POPUP_PAD + dot_w / 2, y + pitch / 2 }, st.S(4.5),
+                            st.u32(VENDORS.lib.COLOR[r.v.kind] or VENDORS.lib.COLOR.other,
+                                   r.point and 1 or 0.45), 16);
+        local ty  = y + (pitch - th) / 2 - st.lift(th);
+        local col = st.u32(over and st.P.white or r.point and st.P.text or st.P.dim);
+        pdl:AddText({ px + lab_x, ty }, col, VENDORS.lib.row_text(r));
+        if (r.v.pos ~= nil) then
+            pdl:AddText({ px + pos_x, ty }, col, r.v.pos);
+        end
+        if (r.price ~= nil) then
+            pdl:AddText({ px + price_x, ty }, st.u32(st.P.dim), r.price);
+        end
+        y = y + pitch;
+    end
+    for _, t in ipairs({ more_text or false, foot or false }) do
+        if (t) then
+            pdl:AddText({ px + lab_x, y + (pitch - th) / 2 - st.lift(th) }, st.u32(st.P.dim), t);
+            y = y + pitch;
+        end
+    end
+    if (face_on) then
+        st.pop();
+    end
+
+    imgui.SetCursorPos({ px - origin_x, py - origin_y });
+    imgui.InvisibleButton('##ubermap_vendors', { w, h });
+    VENDORS.panel_hot = not veto and mouse_x >= px and mouse_x <= px + w
+                        and mouse_y >= py and mouse_y <= py + h;
+    ui.hot = ui.hot or VENDORS.panel_hot;
+    if (hot ~= nil and imgui.IsMouseClicked(0) and ui.ctx == nil) then
+        VENDORS.send(hot, view_w, view_h);
+    end
+end
+
+-- How wide st.heading draws a heading's spaced capitals, less its rule.
+function VENDORS.heading_w(st, name)
+    return st.measure(name:upper(), 'semi_italic', st.S(st.SMALL))
+           + #name * math.max(1, st.S(1.2));
+end
+
+--[[
+* The legend: what each colour of point stands for, on a small plate in the
+* bottom-right corner over Multisend.  Up while a zone map shows any points,
+* or the world map lists who sells something; stood down while the config
+* panel reaches down over the corner.  A kind whose name leaves something out
+* -- Magic, Items, Materials, Other -- says what under the pointer.  Answers
+* the plate as { x, y, w, h }, for the vendor panel to stop short of, or nil.
+--]]
+function VENDORS.legend(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_h)
+    local zone = ui.zone;
+    local up   = (zone ~= nil and zone.dir == 0 and VENDORS.drawn > 0)
+                 or (zone == nil and VENDORS.listed);
+    if (not up) then
+        return nil;
+    end
+    local st, S = ui.style, ui.style.S;
+    local rows  = VENDORS.lib.legend();
+    local px_t  = S(st.SMALL + 0.5);
+    local pitch = S(22);
+    local pad   = S(14);
+    local dot_w = S(14);
+    local head  = 'Vendors';
+    local w = VENDORS.heading_w(st, head) + S(24);
+    for _, r in ipairs(rows) do
+        w = math.max(w, dot_w + S(6) + st.measure(r.name, 'text', px_t));
+    end
+    w = w + pad * 2;
+    -- The heading as the config panel spaces it: 8 above, 26 for itself.
+    local h = S(8) + S(26) + #rows * pitch + S(8);
+    local x = origin_x + view_w - UI_MARGIN - w;
+    local y = origin_y + view_h - UI_MARGIN - row_h - S(6) - h;
+    local c = ui.cfg_rect;
+    if (c ~= nil and x < c.x + c.w and x + w > c.x and y < c.y + c.h) then
+        return nil;
+    end
+    local dl = imgui.GetWindowDrawList();
+    st.plate(dl, x, y, w, h);
+    local veto = ui.warp_hot or ui.ctx_hot;
+    local over = mouse_x >= x and mouse_x <= x + w and mouse_y >= y and mouse_y <= y + h;
+    ui.hot = ui.hot or over;
+    local lx = x + pad;
+    st.heading(dl, lx, y + S(8) + S(12), head, w - pad * 2);
+    local ry  = y + S(8) + S(26);
+    local tip = nil;
+    for _, r in ipairs(rows) do
+        local cy = ry + pitch / 2;
+        if (over and not veto and r.note ~= nil and mouse_y >= ry and mouse_y < ry + pitch) then
+            st.fill(dl, x + S(4), ry, w - S(8), pitch, st.P.hover, S(3), 0.8);
+            tip = r.note;
+        end
+        dl:AddCircleFilled({ lx + dot_w / 2, cy }, S(4.5), st.u32(r.color), 16);
+        st.text_mid(dl, lx + dot_w + S(6), cy, r.name, st.P.text, 'text', px_t);
+        ry = ry + pitch;
+    end
+    if (tip ~= nil and not ui.gp_active) then
+        st.tooltip(tip);
+    end
+    return { x = x, y = y, w = w, h = h };
+end
+
+--[[
+* The vendor panel: what the point last clicked sells, on a plate down the
+* right under the toolbar, laid out the way the config panel is.  A title bar
+* with the vendor's name and a close mark; its colour and kind, and where it
+* stands; what to know about when or whether it sells; then, under a heading
+* that counts them, its whole stock with prices.  The items the search box is
+* after come first, on the accent's ground.  A guild's resale goods, which it
+* has only once players sell it some, come after what it stocks and are drawn
+* dimmer, their price marked '*'.  A stock taller than the room scrolls, under
+* the wheel anywhere on the panel or by dragging its bar.
+*
+* Left of the config panel while that is open, and stopped short of the
+* legend where the two share the corner.  Shut by its close mark, by a second
+* click on its point, by leaving the zone, and by turning Vendor Points off,
+* which hides the point it was opened from.
+--]]
+function VENDORS.pane(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_h, legend)
+    if (VENDORS.shown_on ~= cfg.vendors) then
+        VENDORS.shown_on = cfg.vendors;
+        if (not cfg.vendors) then
+            VENDORS.sel = nil;
+        end
+    end
+    local sel  = VENDORS.sel;
+    local zone = ui.zone;
+    if (sel == nil or zone ~= sel.zone or zone.dir ~= 0) then
+        VENDORS.sel, VENDORS.grab = nil, nil;
+        return;
+    end
+    local st, S = ui.style, ui.style.S;
+    local title_px  = S(st.BODY);
+    local body_px   = S(st.BODY);
+    local small_px  = S(st.SMALL + 0.5);
+    local margin_l  = S(24);
+    local margin_r  = S(18);
+    local title_h   = S(44);
+    local close_box = S(21);
+    local line_h    = S(30);
+    local note_h    = S(24);
+    local item_h    = S(28);
+    local dot_w     = S(16);
+    local bar_w     = S(4);
+
+    -- Built again only for another vendor or another search: the order and
+    -- the 'wanted' marks follow what the box holds.  The widths follow the
+    -- face size too, which a resize changes.
+    local res = VENDORS.active();
+    local set = (res ~= nil) and res.set or nil;
+    local d   = VENDORS.det;
+    if (d == nil or d.v ~= sel.v or d.set ~= set) then
+        local z = VENDORS.data.zones[sel.zid] or { };
+        d = VENDORS.lib.detail(VENDORS.index(), sel.v, z.name or zone.label, set);
+        d.v, d.set = sel.v, set;
+        VENDORS.det = d;
+    end
+    if (d.px ~= body_px) then
+        d.px, d.name_w, d.price_w = body_px, 0, 0;
+        for _, it in ipairs(d.items) do
+            d.name_w = math.max(d.name_w, st.measure(it.name, 'text', body_px));
+            if (it.price ~= nil) then
+                d.price_w = math.max(d.price_w, st.measure(it.price, 'text', small_px));
+            end
+        end
+    end
+    local count = (#d.items == 1) and '1 item' or ('%d items'):fmt(#d.items);
+    local where_w = st.measure(d.where, 'text', small_px);
+    local count_w = st.measure(count, 'text', small_px);
+
+    -- Wide enough for its widest line, within reason: past nearly half the
+    -- view, a long line is cut off by the edge rather than the panel growing.
+    local panel_w = math.max(
+        S(260),
+        margin_l + st.measure(d.name, 'semi', title_px) + S(10) + close_box + margin_r,
+        margin_l + dot_w + st.measure(d.kind_name, 'text', body_px) + S(24) + where_w + margin_r,
+        margin_l + VENDORS.heading_w(st, 'Sells') + S(24) + count_w + margin_r,
+        margin_l + d.name_w + S(24) + d.price_w + S(10) + margin_r);
+    for _, note in ipairs(d.notes) do
+        panel_w = math.max(panel_w, margin_l + st.measure(note, 'text', small_px) + margin_r);
+    end
+    panel_w = math.min(panel_w, math.max(S(260), view_w * 0.45));
+
+    -- The title bar and its rule, 10 to the kind's row, a row per note, the
+    -- heading, the list, and 10 under it.  The list takes what room there is
+    -- down to Multisend's row, or the legend where that stands below, and
+    -- scrolls the rest; at least three rows of it, whatever the room.
+    local head_h  = S(8) + S(26);
+    local fixed_h = title_h + 1 + S(10) + line_h + #d.notes * note_h + head_h;
+    local full_h  = #d.items * item_h;
+    local c       = ui.cfg_rect;
+    local right   = (c ~= nil) and (c.x - S(8)) or (origin_x + view_w - UI_MARGIN);
+    local px      = right - panel_w;
+    local py      = origin_y + UI_MARGIN + row_h + S(4);
+    local floor_y = origin_y + view_h - UI_MARGIN - row_h - S(6);
+    if (legend ~= nil and px < legend.x + legend.w and px + panel_w > legend.x) then
+        floor_y = legend.y;
+    end
+    local list_h = math.max(math.min(full_h, floor_y - S(8) - py - fixed_h - S(10)),
+                            math.min(full_h, item_h * 3));
+    local panel_h    = fixed_h + list_h + S(10);
+    local max_scroll = math.max(0, full_h - list_h);
+    VENDORS.scroll   = mm.clamp(VENDORS.scroll, 0, max_scroll);
+
+    local dl = imgui.GetWindowDrawList();
+    st.plate(dl, px, py, panel_w, panel_h);
+    -- A solid block over the map, as the config panel is: the gaps between
+    -- its rows swallow a drag and a wheel as much as its controls do.
+    local over = mouse_x >= px and mouse_x <= px + panel_w
+                 and mouse_y >= py and mouse_y <= py + panel_h;
+    ui.hot = ui.hot or over;
+    local veto = ui.warp_hot or ui.ctx_hot;
+    local lx, rx = px + margin_l, px + panel_w - margin_r;
+
+    local title_cy = py + title_h / 2;
+    st.title(dl, lx, title_cy, d.name, title_px);
+    local closed, close_hot = st.close('##ubermap_vendor_x', rx - close_box / 2,
+                                       title_cy, close_box, veto);
+    ui.hot = ui.hot or imgui.IsItemHovered();
+    if (close_hot and not ui.gp_active) then
+        st.tooltip('Close');
+    end
+    dl:AddLine({ px, py + title_h }, { px + panel_w, py + title_h }, st.u32(st.P.border), 1);
+    local y = py + title_h + 1 + S(10);
+
+    -- Its point's colour and kind, and where it stands.
+    local cy = y + line_h / 2;
+    dl:AddCircleFilled({ lx + S(5), cy }, S(5),
+                       st.u32(VENDORS.lib.COLOR[d.kind] or VENDORS.lib.COLOR.other), 16);
+    st.label(dl, lx + dot_w, cy, d.kind_name, body_px);
+    st.text_mid(dl, rx - where_w, cy, d.where, st.P.text2, 'text', small_px);
+    y = y + line_h;
+    for _, note in ipairs(d.notes) do
+        st.text_mid(dl, lx, y + note_h / 2, note, st.P.text2, 'text', small_px);
+        y = y + note_h;
+    end
+
+    -- The heading, its rule ending where the count starts.
+    y = y + S(8);
+    st.heading(dl, lx, y + S(12), 'Sells', rx - lx - count_w - S(10));
+    st.text_mid(dl, rx - count_w, y + S(12), count, st.P.dim, 'text', small_px);
+    y = y + S(26);
+
+    local top = y;
+    local bar = max_scroll > 0;
+    local bx  = px + panel_w - S(10);
+    -- The wheel, anywhere on the panel: the map under it is held still by
+    -- ui.hot, so the wheel has nothing else to do there.
+    local wheel = imgui.GetIO().MouseWheel;
+    if (bar and over and not veto and wheel ~= 0) then
+        VENDORS.scroll = mm.clamp(VENDORS.scroll - wheel * item_h * 3, 0, max_scroll);
+    end
+    -- The bar: a press on the thumb holds it where it was taken, and one on
+    -- the track takes the thumb by its middle to there.  Held in ui.hot for
+    -- as long as it is dragged, so leaving the panel mid-drag does not pan.
+    local thumb_h = bar and math.max(S(24), list_h * list_h / full_h) or 0;
+    local bar_hot, bar_on = false, false;
+    if (bar) then
+        imgui.SetCursorScreenPos({ bx - S(4), top });
+        imgui.InvisibleButton('##ubermap_vendor_bar', { bar_w + S(8), list_h });
+        bar_hot = imgui.IsItemHovered() and not veto;
+        bar_on  = imgui.IsItemActive() and not veto;
+        if (bar_on) then
+            local ty = top + (list_h - thumb_h) * VENDORS.scroll / max_scroll;
+            if (VENDORS.grab == nil) then
+                VENDORS.grab = (mouse_y >= ty and mouse_y < ty + thumb_h)
+                               and (mouse_y - ty) or thumb_h / 2;
+            end
+            local t = (mouse_y - VENDORS.grab - top) / math.max(1, list_h - thumb_h);
+            VENDORS.scroll = mm.clamp(t, 0, 1) * max_scroll;
+        end
+        ui.hot = ui.hot or bar_hot or bar_on;
+    end
+    if (not bar_on) then
+        VENDORS.grab = nil;
+    end
+
+    -- The rows on screen, clipped to the list.  The prices stand clear of
+    -- the bar when there is one.
+    local row_w = bar and (panel_w - S(12)) or panel_w;
+    local row_r = bar and (bx - S(10)) or rx;
+    local in_list = over and not veto and not bar_on and imgui.IsWindowHovered()
+                    and mouse_x < px + row_w and mouse_y >= top and mouse_y < top + list_h;
+    dl:PushClipRect({ px, top }, { px + panel_w, top + list_h }, true);
+    for i = math.floor(VENDORS.scroll / item_h) + 1, #d.items do
+        local ry = top + (i - 1) * item_h - VENDORS.scroll;
+        if (ry >= top + list_h) then
+            break;
+        end
+        local it  = d.items[i];
+        local hov = in_list and mouse_y >= ry and mouse_y < ry + item_h;
+        st.row(dl, '##ubermap_vendor_item.' .. i, px, ry, row_w, item_h, it.wanted, hov);
+        local icy = ry + item_h / 2;
+        -- A resale item, one the guild has only once players sell it some,
+        -- a step dimmer than the goods it keeps, the searched ones included.
+        local name_col = (hov or (it.wanted and not it.resale)) and st.P.white
+                         or (it.resale and not it.wanted) and st.P.text2 or st.P.text;
+        st.text_mid(dl, lx, icy, it.name, name_col, 'text', body_px);
+        if (it.price ~= nil) then
+            st.text_mid(dl, row_r - st.measure(it.price, 'text', small_px), icy, it.price,
+                        it.wanted and st.P.accent2 or it.resale and st.P.dim or st.P.text2,
+                        'text', small_px);
+        end
+    end
+    dl:PopClipRect();
+    if (bar) then
+        local ty = top + (list_h - thumb_h) * VENDORS.scroll / max_scroll;
+        st.fill(dl, bx, top, bar_w, list_h, st.P.well, S(2), 1);
+        st.fill(dl, bx, ty, bar_w, thumb_h,
+                (bar_hot or bar_on) and st.P.accent or st.P.accent_lo, S(2), 1);
+    end
+
+    if (closed) then
+        VENDORS.sel, VENDORS.grab = nil, nil;
+    end
+end
+
+--[[
 * The whole of the map window's contents, drawn back to front: the map image
 * and its markers, then the toolbar and search box over them, then the config
 * strip, the point editor and the warp panels stacked on top.
@@ -5310,10 +6058,13 @@ local function draw_map(view_w, view_h)
         imgui.Image(tonumber(ffi.cast('uint32_t', ui.texture)), { content_w, content_h });
         -- A zone map's art over the world, the world's markers (which it takes
         -- off once it shows), then the zone's own markers over both.
+        -- The zone's vendor points go between the art and its markers.
         ZONES.draw(origin_x, origin_y, view_w, view_h);
+        VENDORS.dots(origin_x, origin_y, view_w, view_h, over_map);
         local hot_ic = draw_icons(origin_x, origin_y, view_w, view_h, over_map);
         ZONES.preload(hot_ic or (ui.gp_active and ui.gp_icon) or nil);
         ZONES.markers(origin_x, origin_y, view_w, view_h, over_map);
+        VENDORS.after();
 
         -- Clicking an overview marker frames the group its label names; a zone
         -- point opens its warp list instead.  The press is remembered and acted
@@ -5535,6 +6286,9 @@ local function draw_map(view_w, view_h)
         -- dragged.  Behind '/um config' rather than the point editor: recolouring
         -- is something a player does to their own map, while the editor moves
         -- the markers everybody gets.
+        -- Where it stands, while it does, for the vendor panel and legend to
+        -- stay out of its way.
+        ui.cfg_rect = nil;
         if (ui.config) then
             local st = ui.style;
             -- The picker's square and hue bar, its alpha bar, and the RGB and
@@ -5573,7 +6327,9 @@ local function draw_map(view_w, view_h)
                              { 'Zone Levels',
                                { cfg.levels }, 'levels' },
                              { 'Color By Your Level',
-                               { cfg.level_con }, 'level_con' } };
+                               { cfg.level_con }, 'level_con' },
+                             { 'Vendor Points',
+                               { cfg.vendors }, 'vendors' } };
             -- Every slider: the name it is drawn under, the box it edits, the
             -- cfg key it writes, its bounds, the step a drag lands on, and the
             -- unit after its value.  Size is one of them rather than a case of
@@ -5630,6 +6386,7 @@ local function draw_map(view_w, view_h)
             -- Under the cog, so that corner control stays the one that toggles
             -- the panel. The X on the title bar is the other way to close it.
             local py = origin_y + UI_MARGIN + row_h + st.S(4);
+            ui.cfg_rect = { x = px, y = py, w = panel_w, h = panel_h };
             local dl = imgui.GetWindowDrawList();
             st.plate(dl, px, py, panel_w, panel_h);
             -- The panel is a solid block over the map, so the gaps between its
@@ -5895,6 +6652,12 @@ local function draw_map(view_w, view_h)
         -- A zone map's tabs, where the editor's fields go on the world map.
         -- Ahead of the panel, which docks under them.
         ZONES.tabs(origin_x, origin_y, edit_y, view_w, view_h);
+        VENDORS.panel(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, edit_y, row_h);
+        -- The legend of the points' colours in the bottom-right corner, then
+        -- the panel of the point last clicked down the right, which stops
+        -- short of it.
+        VENDORS.pane(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_h,
+                     VENDORS.legend(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_h));
 
         -- The three panels, in the order they stack: favorites over the map,
         -- a zone's warp list over that, and the right-click menu over both.
@@ -5926,6 +6689,9 @@ end);
 ashita.events.register('d3d_present', 'ubermap_present', function ()
     -- Scale and the switch animation, before the widget or the map draws.
     ui.style.frame();
+    -- Every frame rather than only while the map is up: the favorites widget
+    -- takes clicks too, and is up without it.  The release lands next frame.
+    unstick_mouse();
     local now = os.clock();
     pump_escape(now);
     pump_guide(now);
