@@ -178,6 +178,24 @@ eq(V.stock_price({ 4112, 95 }, { shop = 'nation' }), '95 gil', 'stock_price: a g
 eq(V.stock_price({ 4112, 95 }, nil), '95 gil', 'stock_price: no vendor is gil');
 eq(V.stock_price({ 4112, 15, 28, resale = true }, { shop = 'guild' }), '15-28 gil *', 'stock_price: a guild\'s resale entry');
 eq(V.stock_price({ 4112 }, { shop = 'sparks' }), nil, 'stock_price: no price in sparks');
+eq(V.UNIT.conquest, 'CP', 'unit: conquest points are CP');
+eq(V.PLACE[1] .. '|' .. V.PLACE[2], '1st place|1st-2nd place', 'place: the two a guard asks');
+eq(V.price(10, nil, 'CP'), '10 CP', 'price: in conquest points');
+local cp = { shop = 'conquest' };
+eq(V.stock_price({ 4181, 10 }, cp), '10 CP', 'stock_price: a conquest guard\'s plain price');
+eq(V.stock_price({ 4181, 1234567 }, cp), '1,234,567 CP', 'stock_price: thousands in CP');
+eq(V.stock_price({ 4112, 16000, rank = 5 }, cp), '16,000 CP, rank 5', 'stock_price: a rank');
+eq(V.stock_price({ 4112, 16000, place = 1 }, cp), '16,000 CP, 1st place', 'stock_price: first place');
+eq(V.stock_price({ 4112, 16000, place = 2 }, cp), '16,000 CP, 1st-2nd place', 'stock_price: first or second place');
+eq(V.stock_price({ 4112, 16000, place = 3 }, cp), '16,000 CP, place 3', 'stock_price: a place it has no name for');
+eq(V.stock_price({ 4112, 16000, rank = 5, place = 1 }, cp), '16,000 CP, rank 5, 1st place', 'stock_price: rank, then place');
+eq(V.stock_price({ 4112, 16000, rank = 5, place = 2, resale = true }, cp), '16,000 CP, rank 5, 1st-2nd place *',
+   'stock_price: the resale mark comes last');
+eq(V.stock_price({ 4112, 100, rank = 3, resale = true }, cp), '100 CP, rank 3 *', 'stock_price: a rank, then the resale mark');
+eq(V.stock_price({ 4112, rank = 5, place = 1 }, cp), nil, 'stock_price: no price, no rank or place');
+eq(V.stock_price({ 4112, 16000, rank = 5, place = 1, nation = 'Bastok' }, cp), '16,000 CP, Bastok, rank 5, 1st place',
+   'stock_price: whose gear it is comes first after the price');
+eq(V.stock_price({ 4112, 1000, nation = "San d'Oria" }, cp), "1,000 CP, San d'Oria", 'stock_price: a nation alone');
 eq(V.stock_price({ 4611, 500, need = 'Rank 3' }, { shop = 'wizardoll' }), '500 sparks, Rank 3', 'stock_price: a need after the price');
 eq(V.stock_price({ 4611, 15, 28, resale = true, need = 'Rank 3' }, { shop = 'guild' }), '15-28 gil, Rank 3 *', 'stock_price: need, then the resale mark');
 eq(V.stock_price({ 4611, 500 }, { shop = 'wizardoll' }), '500 sparks', 'stock_price: no need, unchanged');
@@ -271,6 +289,88 @@ for _, r in ipairs(s.rows) do
 end
 eq(unit.Aroro, '95 gil', 'sparks search: the gil vendor\'s row in gil');
 eq(unit.Eminent, '10 sparks', 'sparks search: the sparks vendor\'s row in sparks');
+
+-- conquest: a guard whose prices are conquest points ---------------------------------
+
+local CQ = {
+    items = DATA.items,
+    zones = {
+        [240] = { name = 'Port Windurst', vendors = {
+            { name = 'Aroro', map = 0, pos = '(H-8)', xy = { 0.45, 0.51 }, kind = 'magic', shop = 'nation',
+              stock = { { 4828, 95 } } },
+            { name = 'Harara', map = 0, pos = '(F-6)', xy = { 0.3, 0.3 }, kind = 'other', shop = 'conquest',
+              nation = 'Windurst', stock = { { 4828, 10 }, { 4112, 16000, rank = 5, place = 1 } } },
+        } },
+        [243] = { name = 'Ru\'Lude Gardens', vendors = {
+            { name = 'Morlepiche', map = 0, pos = '(H-8)', xy = { 0.4, 0.4 }, kind = 'other', shop = 'conquest',
+              stock = { { 4828, 10 } } },
+        } },
+        [111] = { name = 'Beaucedine Glacier', vendors = {
+            { name = 'Outpost guard', map = 0, pos = '(H-8)', xy = { 0.5, 0.5 }, kind = 'other', shop = 'conquest',
+              region = 'Fauregandi', stock = { { 4828, 10 }, { 4116, 2000, place = 2, nation = 'Bastok' } } },
+        } },
+        [100] = { name = 'West Ronfaure', vendors = {
+            { name = 'Odd', kind = 'items', shop = 'nation', region = 'Ronfaure', stock = { { 4828, 95 } } },
+        } },
+    },
+};
+local cidx = V.index(CQ);
+local nation = V.detail(cidx, CQ.zones[240].vendors[2], 'Port Windurst', nil);
+eq(#nation.notes, 4, 'a nation guard: four notes');
+eq(nation.notes[1], 'Conquest points are earned while under Signet', 'a conquest guard says what the points take');
+eq(nation.notes[2], 'Prices for Windurst\'s citizens', 'a nation guard\'s prices are its own citizens\'');
+eq(nation.notes[3], 'Others pay more for ranked gear, if they may buy', 'and other nations\' are not');
+eq(nation.notes[4], 'Rank is yours; place is your nation\'s in conquest', 'rank and place are the buyer\'s');
+eq(nation.items[1].name .. ' ' .. nation.items[1].price, 'Poison 10 CP', 'its items are priced in CP');
+eq(nation.items[2].price, '16,000 CP, rank 5, 1st place', 'and say the rank and place they need');
+local jeunoguard = V.detail(cidx, CQ.zones[243].vendors[1], 'Ru\'Lude Gardens', nil);
+eq(#jeunoguard.notes, 2, 'a Jeuno guard: no rank or place, so two notes');
+eq(jeunoguard.notes[1], 'Conquest points are earned while under Signet', 'a Jeuno guard says what the points take');
+eq(jeunoguard.notes[2], 'Sells each buyer their own nation\'s gear', 'and that each buyer has their own nation\'s gear');
+local post = V.detail(cidx, CQ.zones[111].vendors[1], 'Beaucedine Glacier', nil);
+eq(#post.notes, 5, 'a post out in a region: five notes');
+eq(post.notes[1], 'Conquest points are earned while under Signet', 'a post says what the points take');
+eq(post.notes[2], 'Kept by the nation holding Fauregandi; shut under beastmen', 'a post is kept by the region\'s nation');
+eq(post.notes[3], 'Sells that nation\'s gear, at its citizens\' prices', 'and sells its gear at its citizens\' prices');
+eq(post.notes[4], 'Others pay more for ranked gear, if they may buy', 'and other nations\' citizens pay more');
+eq(post.notes[5], 'Rank is yours; place is your nation\'s in conquest', 'a place on it makes the last note apply');
+local generic = false;
+for _, n in ipairs(post.notes) do
+    generic = generic or n:find('Sells while its nation holds', 1, true) ~= nil;
+end
+eq(generic, false, 'a post does not also say the generic regional note');
+eq(post.items[2].price, '2,000 CP, Bastok, 1st-2nd place', 'whose gear it is, and a place it needs, with no rank');
+local regional = V.detail(cidx, CQ.zones[100].vendors[1], 'West Ronfaure', nil);
+eq(regional.notes[1], 'Sells while its nation holds Ronfaure', 'a regional vendor of gil still has the generic note');
+eq(#regional.notes, 1, 'and no conquest notes');
+eq(regional.items[1].price, '95 gil', 'and prices in gil');
+
+s = V.search(cidx, joined, 'poison');
+eq(#s.rows, 5, 'conquest search: every seller of Poison, in gil and in CP');
+local cpunit = { };
+for _, r in ipairs(s.rows) do
+    cpunit[r.v.name] = r.price;
+end
+eq(cpunit.Aroro, '95 gil', 'conquest search: the gil vendor\'s row in gil');
+eq(cpunit.Harara, '10 CP', 'conquest search: the guard\'s row in CP');
+eq(cpunit['Outpost guard'] .. '|' .. cpunit.Morlepiche, '10 CP|10 CP', 'conquest search: a post\'s and a Jeuno guard\'s rows in CP');
+local order = { };
+for _, r in ipairs(s.rows) do
+    order[#order + 1] = r.v.name;
+end
+-- The other sellers by zone (Port Windurst, West Ronfaure), then the guards by
+-- zone (Beaucedine Glacier, Port Windurst, Ru'Lude Gardens).
+eq(table.concat(order, ','), "Aroro,Odd,Outpost guard,Harara,Morlepiche", 'conquest search: the guards come after every other seller');
+eq(s.rows[1].head and not s.rows[3].head, true, 'conquest search: one heading, on the first row');
+eq(cpunit.Odd, '95 gil', 'conquest search: a regional vendor of gil stays in gil');
+s = V.search(cidx, joined, 'potion');
+local rank_row = nil;
+for _, r in ipairs(s.rows) do
+    if (r.v.name == 'Harara') then
+        rank_row = r;
+    end
+end
+eq(rank_row ~= nil and rank_row.price, '16,000 CP, rank 5, 1st place', 'conquest search: a row carries the rank and place');
 
 -- wizardoll: sparks, and the rank each spell needs ---------------------------------
 
@@ -391,6 +491,45 @@ for _, r in ipairs(iw.rows) do
     end
 end
 eq(#sparkrows, 3, 'the three sparks vendors are found by the search');
+
+-- The conquest guards sell Scroll of Instant Warp for 10 CP.
+local cqrows = 0;
+for _, r in ipairs(iw.rows) do
+    if (r.v.shop == 'conquest') then
+        cqrows = cqrows + 1;
+        eq(r.price, '10 CP', r.v.name .. ' sells Instant Warp for 10 CP');
+    end
+end
+eq(cqrows > 0, true, 'the conquest guards are found by the search');
+eq(cqrows, 53, 'every placed conquest guard and post is found: 19 and 34');
+-- And they come after the item's other sellers, so the sparks NPCs aren't cut
+-- off the bottom of the list by them.
+local seen_guard, other_after = false, false;
+for _, r in ipairs(iw.rows) do
+    if (r.id == iw.rows[1].id) then
+        if (r.v.shop == 'conquest') then
+            seen_guard = true;
+        elseif (seen_guard) then
+            other_after = true;
+        end
+    end
+end
+eq(other_after, false, 'no other seller of Instant Warp is listed after a conquest guard');
+eq(iw.rows[1].v.shop ~= 'conquest', true, 'the first Instant Warp row is not a guard\'s');
+
+-- Bastok's gear says it is Bastok's where the seller has three nations' gear,
+-- and not at a Bastok guard, who has only Bastok's.
+local lk = assert(V.search(real, rj, 'legionnaires knuckles'), 'Legionnaire\'s Knuckles are sold');
+local bastok_post, bastok_gate = nil, nil;
+for _, r in ipairs(lk.rows) do
+    if (r.v.name == 'Outpost guard' and bastok_post == nil) then
+        bastok_post = r.price;
+    elseif (r.v.nation == 'Bastok' and bastok_gate == nil) then
+        bastok_gate = r.price;
+    end
+end
+eq(bastok_post, '1,000 CP, Bastok, rank 1', 'a post\'s row says the gear is Bastok\'s');
+eq(bastok_gate, '1,000 CP, rank 1', 'a Bastok guard\'s row does not need to');
 
 -- The Wizardoll teaches Cure for 10 sparks, to Memorandoll rank, in three towns.
 local cu = V.search(real, rj, 'cure');

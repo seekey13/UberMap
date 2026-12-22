@@ -8,10 +8,11 @@
 * shop scripts by tools/vendors.lua; this file only interprets it.
 *
 * A vendor in the data is { name, map, pos, xy, kind, shop, stock, hours,
-* region }, filed under the game's zone id: see tools/vendors.lua for what each
-* field holds.  The map's points are filed under their labels instead, so the
-* two are joined here through lib/zonemaps.lua, sheet by sheet: a vendor is on
-* sheet '<zone>_<map>', the same key every zone map sheet already carries.
+* region, nation }, filed under the game's zone id: see tools/vendors.lua for
+* what each field holds.  The map's points are filed under their labels
+* instead, so the two are joined here through lib/zonemaps.lua, sheet by sheet:
+* a vendor is on sheet '<zone>_<map>', the same key every zone map sheet already
+* carries.
 --]]
 
 local M = { };
@@ -217,9 +218,11 @@ end
 * hold a seller, and the rows of the results list -- one per vendor per item,
 * item by item in name order, the first row of each item marked 'head'.
 * Within an item, the sellers that keep it in stock come before the guilds
-* that have it only once players sell them some, each lot by zone and then
-* name.  'resale' says whether any row is one of those, so the list knows to
-* say what their mark means.
+* that have it only once players sell them some, and the conquest guards come
+* last: all 53 sell the same few items, and the list is cut to the room it
+* has, so they would push every other seller of a warp scroll or a ring out of
+* sight.  Each lot is by zone and then name.  'resale' says whether any row is
+* a guild's resale, so the list knows to say what its mark means.
 --]]
 function M.search(idx, joined, q)
     local ids = M.match(idx, q);
@@ -242,6 +245,10 @@ function M.search(idx, joined, q)
             out.resale = out.resale or s.resale;
         end
         table.sort(list, function (a, b)
+            local ga, gb = a.v.shop == 'conquest', b.v.shop == 'conquest';
+            if (ga ~= gb) then
+                return gb;
+            end
             if (a.resale ~= b.resale) then
                 return b.resale;
             end
@@ -293,8 +300,13 @@ local function gil(n)
 end
 
 -- What a shop takes instead of gil, by the vendor's shop: a Records of
--- Eminence NPC sells for sparks of eminence, and so does the Wizardoll.
-M.UNIT = { sparks = 'sparks', wizardoll = 'sparks' };
+-- Eminence NPC sells for sparks of eminence, and so does the Wizardoll; a
+-- conquest guard sells for conquest points.
+M.UNIT = { sparks = 'sparks', wizardoll = 'sparks', conquest = 'CP' };
+
+-- A conquest guard's item that needs the buyer's nation placed in conquest,
+-- by the place it must hold at worst.
+M.PLACE = { [1] = '1st place', [2] = '1st-2nd place' };
 
 --[[
 * 1830 -> '1,830 gil'; a guild's lowest and highest, 1561 and 1747, ->
@@ -315,17 +327,32 @@ end
 --[[
 * A stock entry's price as a row shows it: { id, price }, or a guild's
 * { id, lowest, highest }, followed by what else buying it takes where the
-* entry says ('need': '500 sparks, Rank 3'), and marked '*' where the guild
-* has the item only once players sell it some (M.RESALE_NOTE).  'v' is the
-* vendor selling it, whose shop says what the price is counted in (M.UNIT).
-* nil for an entry with no price.
+* entry says, and marked '*' where the guild has the item only once players
+* sell it some (M.RESALE_NOTE).  'v' is the vendor selling it, whose shop says
+* what the price is counted in (M.UNIT).  A conquest guard's entry may say
+* whose gear it is, where the guard sells more than one nation's, the rank a
+* buyer needs and the place their nation must hold: '16,000 CP, Bastok, rank 5,
+* 1st place'.  Any other entry may carry a 'need': '500 sparks, Rank 3'.  nil
+* for an entry with no price.
 --]]
 function M.stock_price(s, v)
     local p = M.price(s[2], s[3], M.UNIT[(v or { }).shop]);
-    if (p ~= nil and s.need ~= nil) then
+    if (p == nil) then
+        return nil;
+    end
+    if (s.nation ~= nil) then
+        p = ('%s, %s'):format(p, s.nation);
+    end
+    if (s.rank ~= nil) then
+        p = ('%s, rank %d'):format(p, s.rank);
+    end
+    if (s.place ~= nil) then
+        p = ('%s, %s'):format(p, M.PLACE[s.place] or ('place %d'):format(s.place));
+    end
+    if (s.need ~= nil) then
         p = p .. ', ' .. s.need;
     end
-    if (p ~= nil and s.resale) then
+    if (s.resale) then
         p = p .. ' *';
     end
     return p;
@@ -376,10 +403,38 @@ function M.detail(idx, v, zone_name, set)
         d.notes[#d.notes + 1] = 'Guild shop. ' .. h;
         d.notes[#d.notes + 1] = 'Prices rise as its stock runs low';
     end
-    if (v.region ~= nil) then
+    if (v.region ~= nil and v.shop ~= 'conquest') then
         d.notes[#d.notes + 1] = ('Sells while its nation holds %s'):format(v.region);
     end
-    if (v.shop == 'troupe') then
+    if (v.shop == 'conquest') then
+        -- What the server's guards do (scripts/globals/conquest.lua): a
+        -- buyer from another nation pays more for its ranked gear, and can't
+        -- have what needs a place, nor buy at all unless their own nation
+        -- stands higher in conquest.  A Jeuno guard sells each buyer their
+        -- own nation's gear, at their own price.
+        d.notes[#d.notes + 1] = 'Conquest points are earned while under Signet';
+        if (v.region ~= nil) then
+            -- A post out in a region: whichever nation holds it has its guard
+            -- here (tools/vendors.lua joins the three), and none while the
+            -- beastmen hold it.
+            d.notes[#d.notes + 1] = ('Kept by the nation holding %s; shut under beastmen'):format(v.region);
+            d.notes[#d.notes + 1] = 'Sells that nation\'s gear, at its citizens\' prices';
+        elseif (v.nation ~= nil) then
+            d.notes[#d.notes + 1] = ('Prices for %s\'s citizens'):format(v.nation);
+        else
+            d.notes[#d.notes + 1] = 'Sells each buyer their own nation\'s gear';
+        end
+        if (v.nation ~= nil or v.region ~= nil) then
+            d.notes[#d.notes + 1] = 'Others pay more for ranked gear, if they may buy';
+        end
+        local needs = false;
+        for _, s in ipairs(v.stock or { }) do
+            needs = needs or s.rank ~= nil or s.place ~= nil;
+        end
+        if (needs) then
+            d.notes[#d.notes + 1] = 'Rank is yours; place is your nation\'s in conquest';
+        end
+    elseif (v.shop == 'troupe') then
         d.notes[#d.notes + 1] = 'Travelling troupe: not always here';
     elseif (v.shop == 'curio') then
         d.notes[#d.notes + 1] = 'Some goods need a Rhapsody key item';

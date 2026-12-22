@@ -5906,9 +5906,20 @@ function VENDORS.pane(origin_x, origin_y, view_w, view_h, mouse_x, mouse_y, row_
         -- a step dimmer than the goods it keeps, the searched ones included.
         local name_col = (hov or (it.wanted and not it.resale)) and st.P.white
                          or (it.resale and not it.wanted) and st.P.text2 or st.P.text;
+        -- The price whole at the right, and the name cut off short of it
+        -- where the panel, held to under half the view, has no room for both
+        -- (a conquest guard's '16,000 CP, San d'Oria, rank 5, 1st-2nd place').
+        local price_x = (it.price ~= nil) and (row_r - st.measure(it.price, 'text', small_px)) or row_r;
+        local cut = it.price ~= nil and lx + st.measure(it.name, 'text', body_px) > price_x - S(10);
+        if (cut) then
+            dl:PushClipRect({ lx, ry }, { price_x - S(10), ry + item_h }, true);
+        end
         st.text_mid(dl, lx, icy, it.name, name_col, 'text', body_px);
+        if (cut) then
+            dl:PopClipRect();
+        end
         if (it.price ~= nil) then
-            st.text_mid(dl, row_r - st.measure(it.price, 'text', small_px), icy, it.price,
+            st.text_mid(dl, price_x, icy, it.price,
                         it.wanted and st.P.accent2 or it.resale and st.P.dim or st.P.text2,
                         'text', small_px);
         end

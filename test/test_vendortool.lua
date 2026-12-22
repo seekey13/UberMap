@@ -213,6 +213,243 @@ sctx.sparks = nil;
 none, why = M.parse_script(eminence, 'Rolandienne', sctx);
 eq(none == nil and why, 'sparkshop.lua has no stock', 'script: no sparkshop.lua read at all');
 
+-- Conquest: conquest.lua's stock, and the guards that open it.
+local cqconsts = { INSTANT_WARP = 4181, INSTANT_RERAISE = 4182, CIPHER = 10114, POTION = 4112,
+                   SCROLL_OF_POISON = 4828, SCROLL_OF_CURE = 4600, MAGICMART_FLYER = 4000 };
+local cq = M.parse_conquest([[
+local overseerInvCommon =
+{
+    [32929] = { cp =     7, lvl = 1, item = xi.item.INSTANT_RERAISE },
+    [32928] = { cp =    10, lvl = 1, item = xi.item.INSTANT_WARP },
+    [32937] = { cp =  1000, lvl = 1, item = xi.item.CIPHER }, -- skipped
+    [32941] = { cp = 20000, lvl = 1, item = xi.item.MAGICMART_FLYER, rank = 10 },
+    [32950] = { cp =     5, lvl = 1, item = xi.item.NOPE },
+}
+local overseerInvNation =
+{
+    [xi.nation.SANDORIA] =
+    {
+        [32770] = { rank = 2, cp = 2000, lvl = 10, item = xi.item.SCROLL_OF_CURE },
+        [32768] = { rank = 1, cp = 1000, lvl = 10, item = xi.item.POTION, place = 2 },
+    },
+    [xi.nation.BASTOK] =
+    {
+        [32768] = { rank = 1, cp = 1500, lvl = 10, item = xi.item.SCROLL_OF_POISON, place = 1 },
+    },
+    [xi.nation.WINDURST] =
+    {
+        [32768] = { rank = 1, cp = 900, lvl = 10, item = 4500 }, -- a number
+    },
+}
+]], cqconsts);
+local function ids(stock)
+    local o = { };
+    for _, e in ipairs(stock) do
+        o[#o + 1] = e[1];
+    end
+    return table.concat(o, ',');
+end
+eq(ids(cq.common), '4181,4182,4000', 'conquest: the common stock in menu-option order, the cipher left out');
+eq(cq.common[1][2] .. '|' .. cq.common[2][2], '10|7', 'conquest: its prices in conquest points');
+eq(cq.common[1].rank == nil and cq.common[1].place == nil, true, 'conquest: no rank or place where there is none');
+eq(cq.common[3].rank .. '|' .. tostring(cq.common[3].place), '10|nil', 'conquest: a rank');
+eq(#cq.unknown == 1 and cq.unknown[1] == 'NOPE', true, 'conquest: an unknown item name is reported');
+eq(ids(cq.nation.SANDORIA), '4112,4600', 'conquest: a nation\'s stock in numeric option order');
+eq(cq.nation.SANDORIA[1][2] .. '|' .. cq.nation.SANDORIA[1].rank .. '|' .. cq.nation.SANDORIA[1].place, '1000|1|2',
+   'conquest: a price, a rank and a place');
+eq(cq.nation.SANDORIA[2].rank .. '|' .. tostring(cq.nation.SANDORIA[2].place), '2|nil', 'conquest: a rank and no place');
+eq(cq.nation.BASTOK[1].place, 1, 'conquest: the first place');
+eq(ids(cq.nation.WINDURST), '4500', 'conquest: an item given as a number');
+eq(cq.nation.BASTOK[1].nation .. '|' .. cq.nation.WINDURST[1].nation, 'BASTOK|WINDURST', 'conquest: a nation\'s gear says whose');
+eq(cq.common[1].nation, nil, 'conquest: what every guard sells is no nation\'s');
+eq(M.CONQUEST_SKIP[32937] and M.CONQUEST_SKIP[32938] and M.CONQUEST_SKIP[32939] and M.CONQUEST_SKIP[32942], true,
+   'conquest: the four ciphers are on the skip list');
+eq(M.CONQUEST_SKIP[32928], nil, 'conquest: the warp scroll is not');
+local empty = M.parse_conquest('local x = 1', cqconsts);
+eq(#empty.common == 0 and next(empty.nation) == nil and #empty.unknown == 0, true, 'conquest: a file with no stock');
+eq(table.concat(M.NATIONS, ','), 'SANDORIA,BASTOK,WINDURST', 'conquest: the nations, San d\'Oria first');
+eq(M.NATION_NAME.SANDORIA, "San d'Oria", 'conquest: a nation\'s name');
+eq(M.POST_NAME.OUTPOST .. '|' .. M.POST_NAME.BORDER, 'Outpost guard|Border guard', 'conquest: what a post is called');
+
+eq(M.opens_shop('xi.conquest.overseerOnTrigger(player, npc, guardNation, 0, 0)'), true, 'conquest: overseerOnTrigger opens a shop');
+eq(M.opens_shop('xi.conquest.overseerOnTrade(player, npc, trade, guardNation)'), false, 'conquest: overseerOnTrade alone is not a shop');
+local cqctx = { consts = cqconsts, shop = ctx.shop, guild_shops = { }, conquest = cq };
+local city = [[
+local guardNation = xi.nation.BASTOK
+entity.onTrigger = function(player, npc)
+    xi.conquest.overseerOnTrigger(player, npc, guardNation, 0, 0)
+end
+]];
+r = assert(M.parse_script(city, 'Sachetan', cqctx));
+eq(r.shop, 'conquest', 'conquest script: a conquest shop');
+eq(ids(r.stock), '4181,4182,4000,4828', 'conquest script: what every guard sells, then its nation\'s gear');
+eq(r.nation, 'Bastok', 'conquest script: its nation, by name');
+eq(r.guard.nation, 'BASTOK', 'conquest script: the nation constant');
+eq(r.region, nil, 'conquest script: a city guard has no region');
+eq(r.guard.type == nil and r.guard.region == nil, true, 'conquest script: and no post');
+eq(#r.unknown, 0, 'conquest script: nothing unknown');
+r = assert(M.parse_script('xi.conquest.overseerOnTrigger(player, npc, xi.nation.WINDURST, 0, 0)', 'Harara', cqctx));
+eq(r.nation .. ids(r.stock), 'Windurst4181,4182,4000,4500', 'conquest script: the nation named in the call');
+local jeuno = [[
+local guardNation = xi.nation.OTHER
+xi.conquest.overseerOnTrigger(player, npc, guardNation, 0, 0)
+]];
+r = assert(M.parse_script(jeuno, 'Morlepiche', cqctx));
+eq(r.shop, 'conquest', 'conquest script: a Jeuno guard');
+eq(ids(r.stock), '4181,4182,4000,4112,4600,4828,4500', 'conquest script: Jeuno sells every nation\'s gear, San d\'Oria\'s first');
+eq(r.nation, nil, 'conquest script: and has no nation');
+eq(r.guard.nation, 'OTHER', 'conquest script: its constant is OTHER');
+local outpost = [[
+local guardNation = xi.nation.SANDORIA
+local guardType   = xi.conquest.guard.OUTPOST
+local guardRegion = xi.region.FAUREGANDI
+local guardEvent  = 32763
+entity.onTrade = function(player, npc, trade)
+    xi.conquest.overseerOnTrade(player, npc, trade, guardNation, xi.conquest.guard.CITY, xi.region.RONFAURE)
+end
+entity.onTrigger = function(player, npc)
+    xi.conquest.overseerOnTrigger(player, npc, guardNation, guardType, guardEvent, guardRegion)
+end
+]];
+r = assert(M.parse_script(outpost, 'Outpost_Sandy', cqctx));
+eq(r.region, 'Fauregandi', 'conquest script: a post\'s region, by name');
+eq(r.guard.type .. '|' .. r.guard.region .. '|' .. r.guard.nation, 'OUTPOST|FAUREGANDI|SANDORIA',
+   'conquest script: its post, region and nation constants');
+eq(r.nation, "San d'Oria", 'conquest script: a post\'s guard has a nation too');
+r = assert(M.parse_script('xi.conquest.overseerOnTrigger(player, npc, xi.nation.BASTOK, xi.conquest.guard.BORDER, 1, xi.region.ZULKHEIM)',
+                          'Inline', cqctx));
+eq(r.guard.type .. '|' .. r.region, 'BORDER|Zulkheim', 'conquest script: a type and region given in the call itself');
+none, why = M.parse_script(jeuno, 'X', { conquest = { common = cq.common, nation = { SANDORIA = cq.nation.SANDORIA,
+                                                                                   BASTOK = cq.nation.BASTOK } } });
+eq(none, nil, 'conquest script: a Jeuno guard with a nation\'s gear missing is not read');
+eq(why, 'conquest.lua has no stock for nation WINDURST', 'conquest script: and why');
+r = assert(M.parse_script((outpost:gsub('OUTPOST', 'BORDER'):gsub('FAUREGANDI', 'QUFIMISLAND')), 'Border_Sandy', cqctx));
+eq(r.guard.type .. '|' .. r.region, 'BORDER|Qufim Island', 'conquest script: a border guard, a region with its own name');
+r = assert(M.parse_script((outpost:gsub('OUTPOST', 'CITY')), 'Odd', cqctx));
+eq(r.region, nil, 'conquest script: a guard that is neither outpost nor border has no region');
+eq(r.guard.type, 'CITY', 'conquest script: but its type is kept');
+none, why = M.parse_script('xi.conquest.overseerOnTrigger(player, npc, nation, 0, 0)', 'X', cqctx);
+eq(none, nil, 'conquest script: a nation it can\'t read');
+eq(why, 'a conquest guard whose nation it can\'t read', 'conquest script: and why');
+none, why = M.parse_script(city, 'X', { conquest = { common = { }, nation = { }, unknown = { } } });
+eq(none, nil, 'conquest script: no stock in conquest.lua');
+eq(why, 'conquest.lua has no stock', 'conquest script: and why');
+none, why = M.parse_script(city, 'X', { });
+eq(none == nil and why, 'conquest.lua has no stock', 'conquest script: no conquest.lua read at all');
+none, why = M.parse_script(city, 'X', { conquest = { common = cq.common, nation = { SANDORIA = cq.nation.SANDORIA }, unknown = { } } });
+eq(none, nil, 'conquest script: a nation conquest.lua has no stock for');
+eq(why, 'conquest.lua has no stock for nation BASTOK', 'conquest script: and why');
+none, why = M.parse_script('xi.conquest.overseerOnTrigger(player, npc, xi.nation.NOWHERE, 0, 0)', 'X', cqctx);
+eq(why, 'conquest.lua has no stock for nation NOWHERE', 'conquest script: a nation it has never heard of');
+
+-- The posts out in the regions: three nations' guards on one spot are one vendor.
+local common = { { 4181, 10 }, { 4182, 7 } };
+local function guard(zid, post, nation, name, rows, gear)
+    return { zid = zid, zone = 'Zone ' .. zid, name = name, nation = nation, post = post, region = 'Region ' .. zid,
+             stock = M.union({ common, gear }), rows = rows };
+end
+local function at(x, z)
+    return { { x = x, y = 0, z = z } };
+end
+local posts, lost = M.join_posts({
+    guard(111, 'OUTPOST', 'WINDURST', 'Win', at(10, 20), { { 4500, 900 } }),
+    guard(111, 'BORDER', 'BASTOK', 'BasB', at(103, 104), { { 4828, 1500 } }),
+    guard(111, 'OUTPOST', 'SANDORIA', 'San', { { x = 0, y = 0, z = 0 }, { x = 10, y = 0, z = 20 } }, { { 4112, 1000 } }),
+    guard(104, 'OUTPOST', 'BASTOK', 'Lost', { { x = 0, y = 0, z = 0 } }, { { 4828, 1500 } }),
+    guard(111, 'OUTPOST', 'BASTOK', 'Bas', at(10, 20), { { 4828, 1500 } }),
+    guard(100, 'OUTPOST', 'WINDURST', 'WinR', at(7, 8), { { 4500, 900 } }),
+    guard(111, 'BORDER', 'SANDORIA', 'SanB', at(100, 100), { { 4112, 1000 } }),
+    guard(104, 'BORDER', 'WINDURST', 'Nowhere', nil, { { 4500, 900 } }),
+});
+eq(#posts, 3, 'posts: one per zone and post');
+eq(posts[1].zid .. posts[1].post, '100OUTPOST', 'posts: by zone id first');
+eq(posts[2].zid .. posts[2].post, '111OUTPOST', 'posts: the outpost before the border');
+eq(posts[3].zid .. posts[3].post, '111BORDER', 'posts: and then the border');
+local op = posts[2];
+eq(op.name, 'Outpost guard', 'posts: named for the post');
+eq(posts[3].name, 'Border guard', 'posts: a border guard');
+eq(op.zone .. '|' .. op.region, 'Zone 111|Region 111', 'posts: the zone and the region');
+eq(ids(op.stock), '4181,4182,4112,4828,4500', 'posts: what every guard sells, then San d\'Oria\'s, Bastok\'s and Windurst\'s gear');
+eq(table.concat(op.members, ','), 'San,Bas,Win', 'posts: its guards in nation order, whatever order they came in');
+eq(op.spread, 0, 'posts: three guards on one spot are spread 0');
+eq(op.row.x .. ',' .. op.row.z, '10,20', 'posts: the spot is the first guard\'s first row away from 0, 0, 0');
+eq(op.list, nil, 'posts: no working list left on it');
+eq(posts[3].spread, 5, 'posts: the spread is the furthest guard\'s distance on x and z');
+eq(table.concat(posts[3].members, ','), 'SanB,BasB', 'posts: two guards hold the border post');
+eq(posts[3].row.x, 100, 'posts: the first member\'s spot');
+eq(ids(posts[1].stock), '4181,4182,4500', 'posts: a post of one nation\'s guard');
+eq(#lost, 2, 'posts: guards that stand nowhere are lost');
+local lostnames = { };
+for _, g in ipairs(lost) do
+    lostnames[g.name] = true;
+end
+eq(lostnames.Lost and lostnames.Nowhere, true, 'posts: the one at 0, 0, 0 and the one with no row');
+eq(#op.missing, 0, 'posts: all three nations hold the outpost');
+eq(table.concat(posts[3].missing, ','), 'WINDURST', 'posts: the border lacks a Windurst guard');
+eq(table.concat(posts[1].missing, ','), 'SANDORIA,BASTOK', 'posts: a post of one guard lacks the other two');
+do
+    -- Two outposts in a zone keep apart when their regions differ, and the
+    -- spread is between the two guards furthest apart, not from the first.
+    local g1 = guard(120, 'OUTPOST', 'SANDORIA', 'A', at(0, 1), { });
+    local g2 = guard(120, 'OUTPOST', 'BASTOK', 'B', at(0, 1), { });
+    g2.region = 'Elsewhere';
+    local two = M.join_posts({ g1, g2 });
+    eq(#two, 2, 'posts: two regions in one zone are two posts');
+    eq(two[1].region .. '|' .. two[2].region, 'Elsewhere|Region 120', 'posts: ordered by region after the post');
+    local w = M.join_posts({ guard(121, 'BORDER', 'SANDORIA', 'S', at(0, 0), { }),
+                             guard(121, 'BORDER', 'BASTOK', 'B', at(-3, 0), { }),
+                             guard(121, 'BORDER', 'WINDURST', 'W', at(3, 0), { }) });
+    eq(w[1].spread, 6, 'posts: the spread is between the two furthest apart');
+end
+
+do
+    local t = M.render({ [17167] = { 'Ryl.arc. Longbow', 'ryl.arc. longbow', 33 } }, { [230] = { name = "Southern San d'Oria", vendors = {
+        { name = 'Aravoge', x = 1, y = 0, kind = 'other', shop = 'conquest', nation = "San d'Oria",
+          stock = { { 4181, 10 }, { 17167, 1000, rank = 1, place = 2 }, { 6380, 20000, rank = 10 }, { 13497, 4000, place = 1 } } },
+        { name = 'Post', x = 2, y = 0, kind = 'other', shop = 'conquest', region = 'Fauregandi', stock = { { 4181, 10 } } },
+        { name = 'Plain', x = 3, y = 0, kind = 'other', shop = 'nation', stock = { { 4181, 10 } } },
+    } } });
+    eq(t:find('{ 17167, 1000, rank = 1, place = 2 },', 1, true) ~= nil, true, 'render: a rank and a place follow the price');
+    eq(t:find('{ 6380, 20000, rank = 10 },', 1, true) ~= nil, true, 'render: a rank alone');
+    eq(t:find('{ 13497, 4000, place = 1 },', 1, true) ~= nil, true, 'render: a place alone');
+    eq(t:find('{ 4181, 10 },', 1, true) ~= nil, true, 'render: a plain price unchanged');
+    eq(t:find('nation = "San d\'Oria"', 1, true) ~= nil, true, 'render: a vendor\'s nation');
+    local vs2 = (assert(loadstring or load)(t)()).zones[230].vendors;
+    eq(vs2[1].nation, "San d'Oria", 'render: the nation loads back');
+    eq(vs2[1].stock[2].rank .. '|' .. vs2[1].stock[2].place, '1|2', 'render: rank and place load back');
+    eq(vs2[1].stock[3].rank .. '|' .. tostring(vs2[1].stock[3].place), '10|nil', 'render: a rank alone loads back');
+    eq(vs2[1].stock[4].place, 1, 'render: a place alone loads back');
+    eq(vs2[1].stock[1].rank, nil, 'render: a plain entry has none');
+    eq(vs2[3].region .. '|' .. tostring(vs2[3].nation), 'Fauregandi|nil', 'render: a post has a region and no nation');
+    eq(vs2[2].nation, nil, 'render: a vendor with no nation writes none');
+end
+
+do
+    -- A stock two vendors have is written once, in STOCKS; a vendor of more
+    -- than one nation's gear tags each entry with its nation, one of a
+    -- single nation doesn't.
+    local gear = { { 4181, 10 }, { 17167, 1000, rank = 1, nation = 'SANDORIA' }, { 16433, 1000, rank = 1, nation = 'BASTOK' } };
+    local t = M.render({ }, { [111] = { name = 'Z', vendors = {
+        { name = 'Outpost guard', x = 1, y = 0, kind = 'armor', shop = 'conquest', region = 'R', stock = gear },
+        { name = 'Border guard', x = 2, y = 0, kind = 'armor', shop = 'conquest', region = 'R', stock = gear },
+        { name = 'Gate', x = 3, y = 0, kind = 'armor', shop = 'conquest', nation = 'Bastok', stock = gear },
+        { name = 'Alone', x = 4, y = 0, kind = 'items', shop = 'general', stock = { { 4112, 7 } } },
+    } } });
+    eq(select(2, t:gsub('stock = STOCKS%[1%]', '')), 2, 'render: the two posts name one shared stock');
+    eq(t:find('local STOCKS = {', 1, true) ~= nil, true, 'render: the shared stocks come first');
+    eq(t:find('{ 17167, 1000, rank = 1, nation = "San d\'Oria" },', 1, true) ~= nil, true, 'render: a post\'s gear says whose');
+    eq(t:find('{ 17167, 1000, rank = 1 },', 1, true) ~= nil, true, 'render: a single nation\'s guard\'s does not');
+    eq(select(2, t:gsub('STOCKS%[', '')), 2, 'render: an unshared stock is written in place');
+    local d = (assert(loadstring or load)(t)()).zones[111].vendors;
+    eq(d[1].name .. '|' .. d[2].name, 'Alone|Border guard', 'render: the vendors still in name order');
+    eq(d[2].stock, d[4].stock, 'render: the two posts load as the one table');
+    eq(d[2].stock[2].nation .. '|' .. d[2].stock[3].nation, "San d'Oria|Bastok", 'render: the nations load back');
+    eq(d[3].stock[2].nation, nil, 'render: and the gate guard\'s entries have none');
+    eq(d[1].stock[1][2], 7, 'render: the unshared stock loads');
+    eq(M.render({ }, { [1] = { name = 'Z', vendors = { d[1] } } }):find('local STOCKS', 1, true), nil,
+       'render: no STOCKS where no stock is shared');
+end
+
 -- The SQL -------------------------------------------------------------------------
 
 local npcs = M.parse_npc_list([[
@@ -528,6 +765,105 @@ for _, w in ipairs({ { 230, 'Rolandienne' }, { 235, 'Isakoth' }, { 241, 'Fhelm J
     sparkn = sparkn or #v.stock;
     eq(#v.stock, sparkn, w[2] .. ' has the same stock as the other sparks vendors');
 end
+-- The conquest guards: nineteen in the cities and Jeuno, a post out in each of the
+-- seventeen regions with an outpost guard and a border guard, all for conquest points.
+local CIPHERS = { 10114, 10139, 10146, 10180 }; -- Tenzen, Rahal, Kukki-Chebukki, Makki-Chebukki
+local gates, cposts, withnation, jeunos, regions = 0, 0, 0, { }, { };
+local outposts, borders = 0, 0;
+for zid, z in pairs(V.zones) do
+    for _, v in ipairs(z.vendors) do
+        if (v.shop == 'conquest') then
+            local who = v.name .. ' in zone ' .. zid;
+            eq(v.map ~= nil and v.xy ~= nil and v.pos ~= nil, true, who .. ' is on a map');
+            local warp, rr = nil, nil;
+            for _, e in ipairs(v.stock) do
+                if (e[1] == 4181) then
+                    warp = e;
+                elseif (e[1] == 4182) then
+                    rr = e;
+                end
+                eq(type(e[2]), 'number', who .. ' prices item ' .. e[1]);
+            end
+            eq(warp ~= nil and warp[2], 10, who .. ' sells Scroll of Instant Warp for 10 CP');
+            eq(rr ~= nil and rr[2], 7, who .. ' sells Scroll of Instant Reraise for 7 CP');
+            for _, id in ipairs(CIPHERS) do
+                eq(sells(v, id), false, who .. ' does not sell the cipher ' .. id);
+            end
+            if (v.region ~= nil) then
+                cposts = cposts + 1;
+                regions[v.region] = true;
+                if (v.name == 'Outpost guard') then
+                    outposts = outposts + 1;
+                elseif (v.name == 'Border guard') then
+                    borders = borders + 1;
+                end
+                eq(v.nation, nil, who .. ' is a post of three nations and has none');
+                eq(sells(v, 17167) and sells(v, 16433) and sells(v, 17159), true,
+                   who .. ' sells a San d\'Oria, a Bastok and a Windurst item');
+                eq(#v.stock, 179, who .. ' sells every nation\'s gear');
+            else
+                gates = gates + 1;
+                if (v.nation ~= nil) then
+                    withnation = withnation + 1;
+                else
+                    jeunos[zid] = v;
+                end
+            end
+        end
+    end
+end
+eq(gates, 19, 'nineteen conquest guards in the cities and Jeuno');
+eq(cposts, 34, 'thirty-four posts out in the regions');
+eq(outposts .. '|' .. borders, '17|17', 'an outpost guard and a border guard in each');
+local nregions = 0;
+for _ in pairs(regions) do
+    nregions = nregions + 1;
+end
+eq(nregions, 17, 'seventeen regions');
+eq(withnation, 15, 'fifteen city guards have a nation');
+eq(find(111, 'Outpost guard').region, 'Fauregandi', 'the outpost in Beaucedine Glacier keeps Fauregandi');
+eq(find(111, 'Border guard').region, 'Fauregandi', 'and so does its border guard');
+local nj = 0;
+for zid, name in pairs({ [243] = 'Morlepiche', [244] = 'Emitt', [245] = 'Alrauverat', [246] = 'Kochahy-Muwachahy' }) do
+    local v = assert(find(zid, name), name .. ' is in the data');
+    nj = nj + 1;
+    eq(jeunos[zid], v, name .. ' is a Jeuno guard with no nation');
+    eq(#v.stock, 179, name .. ' sells every nation\'s gear');
+end
+eq(nj, 4, 'four Jeuno guards');
+for _, w in ipairs({ { 230, 'Aravoge, T.K.', "San d'Oria", 67, 17167 }, { 235, 'Rabid Wolf, I.M.', 'Bastok', 63, 16433 },
+                     { 241, 'Harara, W.W.', 'Windurst', 67, 17159 } }) do
+    local v = assert(find(w[1], w[2]), w[2] .. ' is in the data');
+    eq(v.shop, 'conquest', w[2] .. ' sells for conquest points');
+    eq(v.nation, w[3], w[2] .. ' is a ' .. w[3] .. ' guard');
+    eq(#v.stock, w[4], w[2] .. ' sells its nation\'s gear and what every guard sells');
+    eq(sells(v, w[5]), true, w[2] .. ' sells its own nation\'s gear');
+    eq(sells(v, 4181) and sells(v, 4182), true, w[2] .. ' sells the scrolls every guard does');
+end
+eq(sells(find(230, 'Aravoge, T.K.'), 16433) or sells(find(230, 'Aravoge, T.K.'), 17159), false,
+   'a San d\'Oria guard sells no Bastok or Windurst gear');
+eq(sells(find(235, 'Rabid Wolf, I.M.'), 17167), false, 'a Bastok guard sells no San d\'Oria gear');
+local longbow = nil;
+for _, e in ipairs(find(230, 'Aravoge, T.K.').stock) do
+    if (e[1] == 17167) then
+        longbow = e;
+    end
+end
+eq(longbow[2] .. '|' .. longbow.rank .. '|' .. tostring(longbow.place), '1000|1|nil', 'a rank 1 item for 1000 CP');
+eq(longbow.nation, nil, 'a gate guard\'s gear does not say whose: the guard does');
+local tagged = { };
+for _, e in ipairs(find(111, 'Outpost guard').stock) do
+    if (e.nation ~= nil) then
+        tagged[e.nation] = (tagged[e.nation] or 0) + 1;
+    end
+    if (e[1] == 4181) then
+        eq(e.nation, nil, 'what every guard sells is no nation\'s');
+    end
+end
+eq(tagged["San d'Oria"] ~= nil and tagged.Bastok ~= nil and tagged.Windurst ~= nil, true,
+   'a post\'s gear says which nation\'s it is');
+eq(find(111, 'Outpost guard').stock, find(243, 'Morlepiche').stock, 'the posts and Jeuno guards share one stock table');
+
 -- The Wizardoll: three of them, each on a spot of its own, teaching the same hundred spells.
 do
     local function stockof(v, name)
