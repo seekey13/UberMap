@@ -416,6 +416,43 @@ do
     eq(st[2].resale, true, 'render: resale loads back');
 end
 
+do
+    local t = M.render({ [4609] = { 'Cure', 'scroll of cure', 29 } }, { [230] = { name = 'Z', vendors = {
+        { name = 'W', x = 1, y = 0, kind = 'magic', shop = 'wizardoll',
+          stock = { { 4609, 10, need = 'Memorandoll' }, { 4611, 500, need = 'Rank 3' },
+                    { 4600, 15, 28, resale = true, need = 'Rank 4' } } },
+    } } });
+    eq(t:find('{ 4609, 10, need = "Memorandoll" },', 1, true) ~= nil, true, 'render: an entry with a need');
+    eq(t:find('need = "Rank 3"', 1, true) ~= nil, true, 'render: the need is quoted');
+    eq(t:find('{ 4600, 15, 28, resale = true, need = "Rank 4" },', 1, true) ~= nil, true, 'render: need after resale');
+    local st = (assert(loadstring or load)(t)()).zones[230].vendors[1].stock;
+    eq(st[2].need, 'Rank 3', 'render: need loads back');
+    eq(st[3].need .. tostring(st[3].resale), 'Rank 4true', 'render: need and resale load back');
+end
+
+-- Wizardoll: item_ids, and the stock out of the scrolls the game has ----------------
+do
+    local ids = M.item_ids({ [20] = { name = 'b', sortname = 'b', ah = 0 }, [10] = { name = 'b', sortname = 'b', ah = 0 },
+                                [30] = { name = 'c', sortname = 'c', ah = 0 } });
+    eq(ids.b, 10, 'item_ids: the lowest id of a shared name');
+    eq(ids.c, 30, 'item_ids: a name of one id');
+    eq(ids.d, nil, 'item_ids: an unknown name');
+    local stock, unknown = M.wizardoll_stock({ scroll_of_cure = 4609, scroll_of_hunters_prelude = 5009,
+                                               scroll_of_flash = 4600 });
+    eq(#stock, 3, 'wizardoll_stock: one entry per known scroll');
+    eq(stock[1][1] .. ':' .. stock[1][2] .. ':' .. stock[1].need, '4609:10:Memorandoll', 'wizardoll_stock: Cure');
+    eq(stock[2][1] .. ':' .. stock[2][2] .. ':' .. stock[2].need, '4600:4200:Rank 4', 'wizardoll_stock: Flash, in list order');
+    eq(stock[3][1] .. ':' .. stock[3][2] .. ':' .. stock[3].need, '5009:400:Rank 3', 'wizardoll_stock: Hunters Prelude');
+    eq(#unknown, #M.WIZARDOLL.stock - 3, 'wizardoll_stock: the rest are unknown');
+    eq(#M.wizardoll_stock({ }), 0, 'wizardoll_stock: no scrolls, no stock');
+    eq(#M.WIZARDOLL.stock, 100, 'the Wizardoll lists 100 spells');
+    eq(#M.WIZARDOLL.spots, 3, 'the Wizardoll has three spots');
+    for _, e in ipairs(M.WIZARDOLL.stock) do
+        eq(M.WIZARDOLL.tiers[e[2]] ~= nil and e[2] >= 1 and e[2] <= 3, true, e[1] .. ' has a tier of 1-3');
+        eq(e[3] > 0, true, e[1] .. ' has a price');
+    end
+end
+
 -- The generated file -------------------------------------------------------------
 
 local pure = checks;
@@ -490,6 +527,51 @@ for _, w in ipairs({ { 230, 'Rolandienne' }, { 235, 'Isakoth' }, { 241, 'Fhelm J
     eq(at10, true, w[2] .. ' sells Scroll of Instant Warp for 10 sparks');
     sparkn = sparkn or #v.stock;
     eq(#v.stock, sparkn, w[2] .. ' has the same stock as the other sparks vendors');
+end
+-- The Wizardoll: three of them, each on a spot of its own, teaching the same hundred spells.
+do
+    local function stockof(v, name)
+        for id, it in pairs(V.items) do
+            if (it[1] == name) then
+                for _, e in ipairs(v.stock) do
+                    if (e[1] == id) then
+                        return e;
+                    end
+                end
+            end
+        end
+    end
+    local wizn = 0;
+    for _, z in pairs(V.zones) do
+        for _, v in ipairs(z.vendors) do
+            if (v.name == 'Wizardoll') then
+                wizn = wizn + 1;
+            end
+        end
+    end
+    eq(wizn, 3, 'three Wizardolls and no more');
+    for _, sp in ipairs(M.WIZARDOLL.spots) do
+        local v = assert(find(sp.zid, 'Wizardoll'), 'a Wizardoll in zone ' .. sp.zid);
+        eq(v.shop, 'wizardoll', 'zone ' .. sp.zid .. ': the Wizardoll\'s shop');
+        eq(v.kind, 'magic', 'zone ' .. sp.zid .. ': a magic vendor');
+        eq(v.map ~= nil and v.xy ~= nil, true, 'zone ' .. sp.zid .. ': the Wizardoll is on a map');
+        eq(v.pos, sp.pos, 'zone ' .. sp.zid .. ': the Wizardoll\'s grid square');
+        eq(#v.stock, 100, 'zone ' .. sp.zid .. ': a hundred spells');
+        for _, c in ipairs({ { 'Cure', 10, 'Memorandoll' }, { 'Hunters Prelude', 400, 'Rank 3' },
+                             { 'Dispel', 9700, 'Rank 3' }, { 'Protect III', 4800, 'Rank 4' },
+                             { 'Monomi Ichi', 1400, 'Rank 3' } }) do
+            local e = stockof(v, c[1]);
+            eq(e ~= nil and e[2] .. ' ' .. e.need, c[2] .. ' ' .. c[3], 'zone ' .. sp.zid .. ': ' .. c[1]);
+        end
+        local nation = nil;
+        for _, v2 in ipairs(V.zones[sp.zid].vendors) do
+            if (v2.shop == 'sparks') then
+                nation = v2;
+            end
+        end
+        eq(nation ~= nil and (nation.xy[1] ~= v.xy[1] or nation.xy[2] ~= v.xy[2]), true,
+           'zone ' .. sp.zid .. ': the Wizardoll is not on the sparks NPC\'s spot');
+    end
 end
 -- Only what CatsEye has: no vendor for content it hasn't confirmed, nothing above the level cap.
 for _, n in ipairs({ 'Theraisie', 'Falgima', 'Tya Padolih', 'Kindlix', 'Pyropox', 'Antonia', 'Ezura-Romazura' }) do

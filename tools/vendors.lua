@@ -100,6 +100,70 @@ M.NOT_SOLD = {
     [5106] = 'Inundation: the wiki says it "is not currently learnable"',
 };
 
+--[[
+* The Wizardoll: CatsEye's own NPC, which the server data doesn't have, from
+* bg-wiki's CatsEyeXI NPCs page.  It teaches spells for sparks of eminence and
+* stands near each nation's sparks NPC.  The wiki gives only its grid square,
+* so each spot here is a guess: 8 yalms from the sparks NPC, on open ground in
+* the same square, so that the two points don't cover each other.  Put the
+* spot /pos gives in game here once it's known; 'pos' is the wiki's square,
+* and the run reports a spot that falls outside it.
+*
+* Its stock is the page's, in the page's order: { spell, tier, sparks }, the
+* spell named as its scroll is in item_basic, less 'scroll_of_'.  It teaches a
+* spell outright rather than selling the scroll, but the scroll's item is what
+* the search box and the panel know a spell by.  'tiers' is what each tier
+* needs.  Its Eminence armor (ACE only: 15,000 sparks, a used Sky Orb and an
+* augmented Solid Mail, Doublet +1 or Linen Robe +1) is CatsEye's own items,
+* which item_basic doesn't have, so the panel only notes it.
+--]]
+M.WIZARDOLL = {
+    name  = 'Wizardoll',
+    tiers = { 'Memorandoll', 'Rank 3', 'Rank 4' },
+    spots = {
+        { zid = 230, x =  -85.3, y =  -42.7, pos = '(G-10)' },  -- north of Rolandienne
+        { zid = 235, x = -343.4, y = -179.5, pos = '(E-11)' },  -- south of Isakoth
+        { zid = 241, x =   89.0, y =  -38.2, pos = '(J-10)' },  -- north of Fhelm Jobeizat
+    },
+    stock = {
+        -- White magic.
+        { 'cure', 1, 10 }, { 'cure_ii', 1, 90 }, { 'cure_iii', 2, 500 }, { 'cure_iv', 3, 3500 },
+        { 'curaga', 1, 210 }, { 'curaga_ii', 2, 1500 }, { 'curaga_iii', 3, 3000 },
+        { 'regen', 1, 600 }, { 'regen_ii', 3, 1100 }, { 'raise', 2, 800 },
+        { 'poisona', 1, 30 }, { 'paralyna', 1, 50 }, { 'blindna', 1, 150 }, { 'silena', 1, 350 },
+        { 'cursna', 2, 1300 }, { 'stona', 3, 2800 },
+        { 'protect', 1, 30 }, { 'protect_ii', 2, 1000 }, { 'protect_iii', 3, 4800 }, { 'protectra_ii', 2, 1000 },
+        { 'shell', 1, 240 }, { 'shell_ii', 2, 2500 }, { 'shellra_ii', 3, 2200 },
+        { 'aquaveil', 1, 60 }, { 'blink', 1, 320 }, { 'stoneskin', 2, 1100 }, { 'haste', 3, 2800 },
+        { 'sneak', 1, 400 }, { 'invisible', 2, 800 },
+        { 'enthunder', 1, 210 }, { 'enstone', 1, 280 }, { 'enaero', 1, 350 },
+        { 'enblizzard', 2, 500 }, { 'enfire', 2, 700 }, { 'enwater', 2, 1000 },
+        { 'dia', 1, 10 }, { 'dia_ii', 2, 1500 }, { 'banish', 1, 20 }, { 'banish_ii', 2, 1300 },
+        { 'slow', 1, 130 }, { 'flash', 3, 4200 }, { 'repose', 3, 4500 },
+        -- Black magic.
+        { 'stone', 1, 10 }, { 'stone_ii', 2, 900 }, { 'water', 1, 20 }, { 'water_ii', 2, 1300 },
+        { 'aero', 1, 50 }, { 'aero_ii', 2, 1800 }, { 'fire', 1, 130 }, { 'fire_ii', 3, 2500 },
+        { 'blizzard', 1, 240 }, { 'blizzard_ii', 3, 3400 }, { 'thunder', 1, 500 }, { 'thunder_ii', 3, 4300 },
+        { 'poison', 1, 10 }, { 'poison_ii', 3, 3500 }, { 'blind', 1, 20 }, { 'bio', 1, 50 }, { 'bio_ii', 2, 1900 },
+        { 'dispel', 2, 9700 }, { 'distract', 2, 3700 }, { 'stun', 3, 4000 },
+        { 'sleep', 1, 350 }, { 'sleep_ii', 3, 2800 }, { 'sleepga', 2, 1500 },
+        { 'shock', 1, 210 }, { 'rasp', 1, 280 }, { 'choke', 1, 350 },
+        { 'frost', 2, 570 }, { 'burn', 2, 700 }, { 'drown', 2, 1000 },
+        { 'absorb-tp', 3, 4000 }, { 'shock_spikes', 2, 1200 },
+        -- Songs.
+        { 'knights_minne', 1, 5 }, { 'knights_minne_ii', 2, 140 }, { 'knights_minne_iii', 3, 790 },
+        { 'valor_minuet', 1, 5 }, { 'valor_minuet_ii', 2, 170 }, { 'valor_minuet_iii', 3, 850 },
+        { 'armys_paeon', 1, 10 }, { 'armys_paeon_ii', 1, 50 }, { 'armys_paeon_iii', 2, 500 }, { 'armys_paeon_iv', 3, 910 },
+        { 'foe_requiem', 1, 10 }, { 'foe_requiem_ii', 1, 70 }, { 'foe_requiem_iii', 3, 600 }, { 'foe_requiem_iv', 3, 1100 },
+        { 'sword_madrigal', 1, 30 }, { 'sheepfoe_mambo', 1, 40 }, { 'advancing_march', 2, 320 },
+        { 'hunters_prelude', 2, 400 }, { 'raptor_mazurka', 3, 660 }, { 'battlefield_elegy', 3, 670 },
+        -- Ninjutsu, each with 99 of its tool.
+        { 'katon_ichi', 1, 300 }, { 'suiton_ichi', 1, 300 }, { 'raiton_ichi', 1, 300 },
+        { 'doton_ichi', 1, 300 }, { 'huton_ichi', 1, 300 }, { 'hyoton_ichi', 1, 300 },
+        { 'monomi_ichi', 2, 1400 },
+    },
+};
+
 -- The categories a vendor falls in, in the order a tie is broken, and the
 -- auction house categories (item_basic's aH) each holds.  Anything else is
 -- 'other': 0, 27, 36, 37, 46, 50, 64, 65, 99, 255 and ones the file doesn't have.
@@ -526,6 +590,35 @@ function M.sold(id, it, gear, spells)
     return lv == nil or (lv ~= false and lv <= M.LEVEL_CAP);
 end
 
+-- parse_items' items by name: { [name] = id }, the lowest id where two share one.
+function M.item_ids(items)
+    local out = { };
+    for id, it in pairs(items) do
+        if (out[it.name] == nil or id < out[it.name]) then
+            out[it.name] = id;
+        end
+    end
+    return out;
+end
+
+--[[
+* M.WIZARDOLL's stock as stock entries, { scroll's item id, sparks, need = what
+* its tier needs }, in its order, and the spells 'ids' (item_ids') has no
+* scroll for.
+--]]
+function M.wizardoll_stock(ids)
+    local stock, unknown = { }, { };
+    for _, e in ipairs(M.WIZARDOLL.stock) do
+        local id = ids['scroll_of_' .. e[1]];
+        if (id == nil) then
+            table.insert(unknown, e[1]);
+        else
+            table.insert(stock, { id, e[3], need = M.WIZARDOLL.tiers[e[2]] });
+        end
+    end
+    return stock, unknown;
+end
+
 -- sql/guild_shops.sql as { [guildid] = { { id, lowest price, highest price }, ... } },
 -- in the file's order.  The server moves a guild's price between the two as its stock
 -- falls and rises; an item with no daily increase is never restocked by the guild
@@ -848,10 +941,11 @@ local function stock_text(stock, indent)
     local parts = { };
     for _, e in ipairs(stock) do
         local p;
+        local more = (e.resale and ', resale = true' or '') .. (e.need and (', need = %q'):format(e.need) or '');
         if (e[3]) then
-            p = ('{ %d, %s, %s%s }'):format(e[1], num(e[2]), num(e[3]), e.resale and ', resale = true' or '');
+            p = ('{ %d, %s, %s%s }'):format(e[1], num(e[2]), num(e[3]), more);
         elseif (e[2]) then
-            p = ('{ %d, %s }'):format(e[1], num(e[2]));
+            p = ('{ %d, %s%s }'):format(e[1], num(e[2]), more);
         else
             p = ('{ %d }'):format(e[1]);
         end
@@ -901,7 +995,9 @@ function M.render(items, zones)
 * as the guild's stock falls and rises, and resale = true marks an item the guild
 * never restocks on its own, which is on sale only after players have sold it
 * some.  'hours' = { opens, closes, closed on this day }.  A vendor whose shop is
-* 'sparks' prices its stock in sparks of eminence, not gil.
+* 'sparks' or 'wizardoll' prices its stock in sparks of eminence, not gil, and
+* 'need' on an entry is what else buying it takes.  The Wizardoll, which the
+* server data doesn't have, is the tool's WIZARDOLL table, from bg-wiki.
 --]]
 return {
     -- item id -> { short name, log name, auction house category }
@@ -1120,8 +1216,18 @@ local function main(argv)
         end
     end
 
+    -- The Wizardoll's stock, from the wiki, by the names of the scrolls.
+    local item_text = server('sql/item_basic.sql');
+    local wiz, wiz_unknown = M.wizardoll_stock(M.item_ids(M.parse_items(item_text)));
+    for _, u in ipairs(wiz_unknown) do
+        table.insert(bad_items, 'M.WIZARDOLL: no item scroll_of_' .. u);
+    end
+    for _, e in ipairs(wiz) do
+        used[e[1]] = true;
+    end
+
     -- The items, once the ids in use are known.
-    local items  = M.parse_items(server('sql/item_basic.sql'), used);
+    local items  = M.parse_items(item_text, used);
     local gear   = M.parse_gear_levels(server('sql/item_equipment.sql'));
     local spells = M.parse_spell_levels(server('sql/spell_list.sql'));
     local missing = { };
@@ -1132,6 +1238,40 @@ local function main(argv)
     end
     table.sort(missing);
     local out_items = { };
+
+    -- Puts vendor 'v' of zone 'zid' at x, y on the game's map ('force' a map
+    -- number, from M.FIXES), and files it under its zone, named 'zone_name' if
+    -- the zone is new.  'label' names it in the report.  The spot it got, or nil.
+    local function place(v, zid, zone_name, x, y, label, force)
+        local zone = maps.zones[zid];
+        local at, why;
+        if (zone == nil) then
+            why = 'the game has no map of this zone';
+        else
+            at, why = M.locate(P.on_map, zone, x, y, sheet_maps[zid], force);
+        end
+        if (at == nil) then
+            table.insert(unplaced, ('%s: %s'):format(label, why));
+        else
+            v.map, v.pos, v.xy = at.map, at.grid, { at.u, at.v };
+            nplaced = nplaced + 1;
+            if (at.ambiguous) then
+                table.insert(ambiguous, ('%s: map %d %s'):format(label, at.map, at.grid));
+            end
+        end
+        local z = out_zones[zid];
+        if (z == nil) then
+            z = { name = zone_name, vendors = { } };
+            out_zones[zid] = z;
+        end
+        table.insert(z.vendors, v);
+        nvend = nvend + 1;
+        for _, e in ipairs(v.stock) do
+            local it = items[e[1]];
+            out_items[e[1]] = { M.short_name(it.sortname), M.log_name(it.name), it.ah };
+        end
+        return at;
+    end
 
     for _, s in ipairs(scripts) do
         -- An item the item table has no row for has no name to search by, and
@@ -1154,17 +1294,6 @@ local function main(argv)
             s.live = { };
         end
         s.stock = kept;
-        if (#s.live > 0) then
-            for _, e in ipairs(kept) do
-                local it = items[e[1]];
-                out_items[e[1]] = { M.short_name(it.sortname), M.log_name(it.name), it.ah };
-            end
-        end
-        local z = out_zones[s.zid];
-        if (z == nil and #s.live > 0) then
-            z = { name = M.zone_name(labels[s.zid] or { }, s.zone), vendors = { } };
-            out_zones[s.zid] = z;
-        end
         local kind = M.kind(s.stock, items);
         for _, r in ipairs(s.live) do
             local v = { name = r.display, kind = kind, shop = s.shop.shop, hours = s.shop.hours,
@@ -1176,25 +1305,24 @@ local function main(argv)
                 v.x, v.y = x, y;
                 fixed = fixed + 1;
             end
-            local label = ('%s (%s)'):format(r.display, s.zone);
-            local zone = maps.zones[s.zid];
-            local at, why;
-            if (zone == nil) then
-                why = 'the game has no map of this zone';
-            else
-                at, why = M.locate(P.on_map, zone, x, y, sheet_maps[s.zid], fix and fix.map);
+            place(v, s.zid, M.zone_name(labels[s.zid] or { }, s.zone), x, y,
+                  ('%s (%s)'):format(r.display, s.zone), fix and fix.map);
+        end
+    end
+
+    -- The Wizardoll, which the server data doesn't have.
+    local wiz_off = { };
+    if (#wiz > 0) then
+        local kind = M.kind(wiz, items);
+        for _, sp in ipairs(M.WIZARDOLL.spots) do
+            local v = { name = M.WIZARDOLL.name, kind = kind, shop = 'wizardoll', stock = wiz, x = sp.x, y = sp.y };
+            local zname = (out_zones[sp.zid] ~= nil) and out_zones[sp.zid].name
+                          or M.zone_name(labels[sp.zid] or { }, tostring(sp.zid));
+            local label = ('%s (%s)'):format(v.name, zname);
+            local at = place(v, sp.zid, zname, sp.x, sp.y, label, nil);
+            if (at ~= nil and at.grid ~= sp.pos) then
+                table.insert(wiz_off, ('%s: at %s, where the wiki has %s'):format(label, at.grid, sp.pos));
             end
-            if (at == nil) then
-                table.insert(unplaced, ('%s: %s'):format(label, why));
-            else
-                v.map, v.pos, v.xy = at.map, at.grid, { at.u, at.v };
-                nplaced = nplaced + 1;
-                if (at.ambiguous) then
-                    table.insert(ambiguous, ('%s: map %d %s'):format(label, at.map, at.grid));
-                end
-            end
-            table.insert(z.vendors, v);
-            nvend = nvend + 1;
         end
     end
 
@@ -1225,6 +1353,7 @@ local function main(argv)
     list('zone folders with no id in zone.lua:', unresolved);
     list('NPCs not in npc_list for their zone:', notfound);
     list('NPCs only hidden or at 0, 0, 0 in npc_list:', hidden);
+    list('Wizardoll spots outside the wiki\'s grid square (M.WIZARDOLL):', wiz_off);
     list('unplaced vendors (kept, with no map):', unplaced);
     list('ambiguous vendors (on several maps, the middlest taken):', ambiguous);
     list('stock items the item enum has no name for:', bad_items);

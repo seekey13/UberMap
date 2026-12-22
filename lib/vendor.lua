@@ -293,8 +293,8 @@ local function gil(n)
 end
 
 -- What a shop takes instead of gil, by the vendor's shop: a Records of
--- Eminence NPC sells for sparks of eminence.
-M.UNIT = { sparks = 'sparks' };
+-- Eminence NPC sells for sparks of eminence, and so does the Wizardoll.
+M.UNIT = { sparks = 'sparks', wizardoll = 'sparks' };
 
 --[[
 * 1830 -> '1,830 gil'; a guild's lowest and highest, 1561 and 1747, ->
@@ -314,13 +314,17 @@ end
 
 --[[
 * A stock entry's price as a row shows it: { id, price }, or a guild's
-* { id, lowest, highest }, marked '*' where the guild has the item only once
-* players sell it some (M.RESALE_NOTE).  'v' is the vendor selling it, whose
-* shop says what the price is counted in (M.UNIT).  nil for an entry with no
-* price.
+* { id, lowest, highest }, followed by what else buying it takes where the
+* entry says ('need': '500 sparks, Rank 3'), and marked '*' where the guild
+* has the item only once players sell it some (M.RESALE_NOTE).  'v' is the
+* vendor selling it, whose shop says what the price is counted in (M.UNIT).
+* nil for an entry with no price.
 --]]
 function M.stock_price(s, v)
     local p = M.price(s[2], s[3], M.UNIT[(v or { }).shop]);
+    if (p ~= nil and s.need ~= nil) then
+        p = p .. ', ' .. s.need;
+    end
     if (p ~= nil and s.resale) then
         p = p .. ' *';
     end
@@ -383,6 +387,15 @@ function M.detail(idx, v, zone_name, set)
         d.notes[#d.notes + 1] = 'Sparks are earned from Records of Eminence';
         -- CatsEye's own rule for the sparks store (bg-wiki's CatsEyeXI NPCs page).
         d.notes[#d.notes + 1] = 'Needs Rank 5 and Limit Break 1';
+    elseif (v.shop == 'wizardoll') then
+        -- CatsEye's own NPC (bg-wiki's CatsEyeXI NPCs page).
+        d.notes[#d.notes + 1] = 'Sparks are earned from Records of Eminence';
+        d.notes[#d.notes + 1] = 'Teaches the spell itself: no scroll is given';
+        d.notes[#d.notes + 1] = 'Each spell also needs the key item or rank shown';
+        d.notes[#d.notes + 1] = 'Ninjutsu comes with 99 of its ninja tools';
+        d.notes[#d.notes + 1] = 'Also makes Eminence armor from augmented gear';
+        -- Its spot is tools/vendors.lua's guess (M.WIZARDOLL).
+        d.notes[#d.notes + 1] = 'Stands near here: the wiki gives no exact spot';
     end
     -- Four lots, in order: wanted and stocked, wanted resale, the rest
     -- stocked, the rest resale.

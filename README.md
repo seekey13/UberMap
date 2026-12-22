@@ -132,6 +132,8 @@ Hover a point to ring it and see the vendor's name. Click it to open the vendor'
 
 The Records of Eminence NPCs sell for sparks of eminence instead of gil. They are Rolandienne in Southern San d'Oria, Isakoth in Bastok Markets and Fhelm Jobeizat in Windurst Woods. Their prices are given in sparks, such as `50 sparks`, in both the panel and the search list. The panel says where sparks come from and that CatsEye opens the sparks store only at Rank 5 with Limit Break 1 done. Each one lists what the spark exchange's menus offer: the items page, the skill-up tomes, and the equipment pages up to level 75, CatsEye's level cap. Most of that stock is weapons, so their points are red. The Alter Ego Extravaganza ciphers are left out, because the menu offers them only while that campaign is running.
 
+Near each sparks NPC stands the Wizardoll, CatsEye's own NPC, which teaches spells for sparks: white and black magic, songs and ninjutsu, 100 in all. Its point is violet, beside the sparks NPC's. Each price also says what that spell's tier needs: the Memorandoll key item, Rank 3 or Rank 4, such as `500 sparks, Rank 3`. Its panel notes that it teaches the spell itself rather than giving a scroll, that each ninjutsu comes with 99 of its ninja tools, and that it also makes Eminence armor from augmented gear. The server data doesn't have the Wizardoll, so its stock is typed in from [bg-wiki's CatsEyeXI NPCs page](https://www.bg-wiki.com/ffxi/CatsEyeXI_NPCs). The wiki gives only its grid square, so its point is a guess a few steps from the sparks NPC, in that square, and the panel says so. A spell it teaches is listed by its scroll, so searching `Cure` finds the Wizardolls among the shops that sell the Cure scroll.
+
 **Vendor Points** on the [config panel](#config-panel) turns the points off.
 
 Type an item into the search box to find who sells it. `Poison` lists, down the left of the world map:
@@ -155,6 +157,8 @@ Only what CatsEye has released is listed, as bg-wiki's CatsEyeXI pages confirm i
 - a vendor left with nothing to sell.
 
 The run's report lists everything each rule left out.
+
+The Wizardoll is the script's `WIZARDOLL` table: its stock from the wiki, each spell named as its scroll is in `item_basic.sql`, and a spot near each nation's sparks NPC. The run reports a spot that falls outside the grid square the wiki gives. Once its spot is known from `/pos` in game, it goes in that table.
 
 ## Toolbar
 
