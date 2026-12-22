@@ -12,7 +12,8 @@
 *   sheets - the zone's maps, in tab order.  Each is the game's own map index
 *            and, for a sheet of another zone, that zone's id: the confluxes
 *            are inside an Abyssea area, so its map is a sheet of the zone the
-*            maw stands in.  Only sheets a warp lands on are listed.
+*            maw stands in.  Only sheets a warp lands on, or a vendor stands
+*            on (lib/vendors.lua), are listed.
 *
 * Files are assets/zones/<zone>_<map>.png unless a sheet names its own 'file'.
 * The art is an AI upscale of the game's own map, 2048 px and 256 colours --
@@ -246,5 +247,13 @@ return {
         ["Western Altepa Desert"] = { id = 125, sheets = { { map = 0 } } },
         ["Windurst Waters [S]"] = { id = 94, sheets = { { map = 1 } } },
         ["Xarcabard [S]"] = { id = 137, sheets = { { map = 0 } } },
+
+        -- The points nothing warps to that have vendors: each opens on the
+        -- map its vendors stand on (tools/vendors.lua places them), so a row
+        -- in the item search lands on its vendor rather than on the world map.
+        -- The ships and sea routes have vendors too, but no point on the world
+        -- map, and the game's map of them is a sea chart with no grid to put a
+        -- vendor on.
+        ["Al Zahbi"] = { id = 48, sheets = { { map = 0 } } },
     },
 };
