@@ -149,7 +149,8 @@ local WARPS = assert(loadfile('lib/warps.lua'))();
 local zmarks = 0;
 for label, e in pairs(ZM.zones) do
     local sheets = G.sheets(e, ZM.grid);
-    local rows = G.panel(e, sheets, WARPS[label]);
+    -- A zone map listed for its vendors alone (Al Zahbi) has no warp markers.
+    local rows = G.panel(e, sheets, WARPS[label] or { });
     for si = 1, #sheets do
         local list = { };
         for _, m in ipairs(G.layout(e, sheets, rows, si)) do

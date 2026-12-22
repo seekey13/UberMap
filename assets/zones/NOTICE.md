@@ -32,6 +32,9 @@ these, 106 took the place of Remapster's art and 47 of the game's 512 px maps.
 `250_0`, `252_0`
 <!-- ai-upscales:end -->
 
+`48_0` (Al Zahbi, a map for its vendors) is the game's own 512 px map, drawn
+by `tools/gamemaps.lua`, until its AI upscale is approved.
+
 These images are Square Enix's.
 
 FINAL FANTASY XI is a registered trademark of Square Enix Co., Ltd. The map
