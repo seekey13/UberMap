@@ -1441,6 +1441,23 @@ local function main(argv)
     for _, u in ipairs(ctx.conquest.unknown) do
         table.insert(bad_items, 'conquest.lua: ' .. u);
     end
+    -- A Jeuno guard's and a post's stock join conquest.lua's lists, an item
+    -- once (M.union), so an item in two of them would keep only the first's
+    -- price, rank and place.
+    local cq_twice, cq_seen = { }, { };
+    local cq_lists = { { 'common', ctx.conquest.common } };
+    for _, n in ipairs(M.NATIONS) do
+        table.insert(cq_lists, { n, ctx.conquest.nation[n] or { } });
+    end
+    for _, l in ipairs(cq_lists) do
+        for _, e in ipairs(l[2]) do
+            if (cq_seen[e[1]] ~= nil) then
+                table.insert(cq_twice, ('%d: in %s and %s, the first kept'):format(e[1], cq_seen[e[1]], l[1]));
+            else
+                cq_seen[e[1]] = l[1];
+            end
+        end
+    end
 
     local names = { };
     for _, s in ipairs(scripts) do
@@ -1456,25 +1473,42 @@ local function main(argv)
 
     -- The conquest guards out in the regions: one vendor a post, standing
     -- where its guards do, under its post's name ('Outpost_guard' to M.FIXES).
-    local field, rest = { }, { };
+    -- A guard's rows pass the content filter (M.on_catseye) as every other
+    -- NPC's do; their status is the server's to set, so it is not asked.
+    local field, rest, unconfirmed = { }, { }, { };
     for _, s in ipairs(scripts) do
         local g = s.shop.guard;
         if (g ~= nil and M.POST_NAME[g.type or ''] ~= nil) then
+            local rows = { };
+            for _, r in ipairs(by_key[s.zid .. '|' .. s.name] or { }) do
+                if (M.on_catseye(r.tag, s.name)) then
+                    table.insert(rows, r);
+                else
+                    table.insert(unconfirmed, ('%s/%s: %s'):format(s.zone, s.name, r.tag));
+                end
+            end
             table.insert(field, { zid = s.zid, zone = s.zone, name = s.name, nation = g.nation, post = g.type,
-                                  region = s.shop.region, stock = s.shop.stock,
-                                  rows = by_key[s.zid .. '|' .. s.name] });
+                                  region = s.shop.region, stock = s.shop.stock, rows = rows });
         else
             table.insert(rest, s);
         end
     end
     local posts, lost = M.join_posts(field);
-    local post_report, post_odd, lost_report = { }, { }, { };
+    local post_report, post_odd, lost_report, post_names = { }, { }, { }, { };
     for _, p in ipairs(posts) do
         local name = (p.name:gsub(' ', '_'));
-        by_key[p.zid .. '|' .. name] = { { name = name, display = p.name, zid = p.zid,
-                                           x = p.row.x, y = p.row.y, z = p.row.z, status = 0 } };
+        -- The post's own row: by_key is by name, which two posts of one type
+        -- in a zone would share.
         table.insert(rest, { zone = p.zone, name = name, zid = p.zid,
+                             rows = { { name = name, display = p.name, zid = p.zid,
+                                        x = p.row.x, y = p.row.y, z = p.row.z, status = 0 } },
                              shop = { shop = 'conquest', stock = p.stock, region = p.region, unknown = { } } });
+        local k = p.zid .. '|' .. name;
+        if (post_names[k]) then
+            table.insert(post_odd, ('%s/%s: another post of its zone has its name, and any M.FIXES entry'):format(
+                         p.zone, name));
+        end
+        post_names[k] = true;
         table.insert(post_report, ('%s/%s: %s'):format(p.zone, name, table.concat(p.members, ', ')));
         -- Written all the same, but worth a look: a post short of a nation's
         -- guard, or guards that don't stand together.
@@ -1506,10 +1540,10 @@ local function main(argv)
 
     local out_zones, used = { }, { };
     local nvend, nplaced, notfound, hidden, unplaced, ambiguous, fixed = 0, 0, { }, { }, { }, { }, 0;
-    local unconfirmed, unsold, emptied = { }, { }, { };
+    local unsold, emptied = { }, { };
     for _, s in ipairs(scripts) do
         local key  = s.zid .. '|' .. s.name;
-        local mine = by_key[key] or { };
+        local mine = s.rows or by_key[key] or { };
         local live, standing = { }, 0;
         for _, r in ipairs(mine) do
             if (M.standing(r)) then
@@ -1673,6 +1707,7 @@ local function main(argv)
          post_report);
     list('conquest guards out in the regions with no spot in npc_list, left out:', lost_report);
     list('conquest posts short of a nation, or whose guards stand apart (written all the same):', post_odd);
+    list('conquest.lua items in more than one of its lists:', cq_twice);
     list('zone folders with no id in zone.lua:', unresolved);
     list('NPCs not in npc_list for their zone:', notfound);
     list('NPCs only hidden or at 0, 0, 0 in npc_list:', hidden);
