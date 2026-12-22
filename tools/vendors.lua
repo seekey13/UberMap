@@ -103,11 +103,10 @@ M.NOT_SOLD = {
 --[[
 * The Wizardoll: CatsEye's own NPC, which the server data doesn't have, from
 * bg-wiki's CatsEyeXI NPCs page.  It teaches spells for sparks of eminence and
-* stands near each nation's sparks NPC.  The wiki gives only its grid square,
-* so each spot here is a guess: 8 yalms from the sparks NPC, on open ground in
-* the same square, so that the two points don't cover each other.  Put the
-* spot /pos gives in game here once it's known; 'pos' is the wiki's square,
-* and the run reports a spot that falls outside it.
+* stands about 2 yalms from each nation's sparks NPC.  The wiki gives only its
+* grid square, so each spot here is the one /pos gives in game: its first two
+* numbers, x and y (Z: is the height).  'pos' is the wiki's square, and the run
+* reports a spot that falls outside it.
 *
 * Its stock is the page's, in the page's order: { spell, tier, sparks }, the
 * spell named as its scroll is in item_basic, less 'scroll_of_'.  It teaches a
@@ -121,9 +120,9 @@ M.WIZARDOLL = {
     name  = 'Wizardoll',
     tiers = { 'Memorandoll', 'Rank 3', 'Rank 4' },
     spots = {
-        { zid = 230, x =  -85.3, y =  -42.7, pos = '(G-10)' },  -- north of Rolandienne
-        { zid = 235, x = -343.4, y = -179.5, pos = '(E-11)' },  -- south of Isakoth
-        { zid = 241, x =   89.0, y =  -38.2, pos = '(J-10)' },  -- north of Fhelm Jobeizat
+        { zid = 230, x =  -84.30, y =  -52.84, pos = '(G-10)' },  -- by Rolandienne
+        { zid = 235, x = -341.63, y = -172.87, pos = '(E-11)' },  -- by Isakoth
+        { zid = 241, x =   87.35, y =  -44.94, pos = '(J-10)' },  -- by Fhelm Jobeizat
     },
     stock = {
         -- White magic.

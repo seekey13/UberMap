@@ -287,8 +287,8 @@ local widx = V.index(WIZ);
 d = V.detail(widx, WIZ.zones[240].vendors[1], 'Port Windurst', nil);
 local wnotes = { 'Sparks are earned from Records of Eminence', 'Teaches the spell itself: no scroll is given',
                  'Each spell also needs the key item or rank shown', 'Ninjutsu comes with 99 of its ninja tools',
-                 'Also makes Eminence armor from augmented gear', 'Stands near here: the wiki gives no exact spot' };
-eq(#d.notes, #wnotes, 'wizardoll: six notes');
+                 'Also makes Eminence armor from augmented gear' };
+eq(#d.notes, #wnotes, 'wizardoll: five notes');
 for i, n in ipairs(wnotes) do
     eq(d.notes[i], n, 'wizardoll: note ' .. i);
     eq(d.notes[i] ~= 'Needs Rank 5 and Limit Break 1', true, 'wizardoll: note ' .. i .. ' is not the sparks NPCs\' rank');

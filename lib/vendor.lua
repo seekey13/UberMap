@@ -394,8 +394,6 @@ function M.detail(idx, v, zone_name, set)
         d.notes[#d.notes + 1] = 'Each spell also needs the key item or rank shown';
         d.notes[#d.notes + 1] = 'Ninjutsu comes with 99 of its ninja tools';
         d.notes[#d.notes + 1] = 'Also makes Eminence armor from augmented gear';
-        -- Its spot is tools/vendors.lua's guess (M.WIZARDOLL).
-        d.notes[#d.notes + 1] = 'Stands near here: the wiki gives no exact spot';
     end
     -- Four lots, in order: wanted and stocked, wanted resale, the rest
     -- stocked, the rest resale.

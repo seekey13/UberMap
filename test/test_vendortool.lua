@@ -556,6 +556,10 @@ do
         eq(v.kind, 'magic', 'zone ' .. sp.zid .. ': a magic vendor');
         eq(v.map ~= nil and v.xy ~= nil, true, 'zone ' .. sp.zid .. ': the Wizardoll is on a map');
         eq(v.pos, sp.pos, 'zone ' .. sp.zid .. ': the Wizardoll\'s grid square');
+        -- Where /pos puts each one in game.
+        local seen = ({ [230] = { -84.30, -52.84 }, [235] = { -341.63, -172.87 }, [241] = { 87.35, -44.94 } })[sp.zid];
+        eq(seen ~= nil and sp.x == seen[1] and sp.y == seen[2], true,
+           'zone ' .. sp.zid .. ': the Wizardoll\'s spot is the one /pos gave in game');
         eq(#v.stock, 100, 'zone ' .. sp.zid .. ': a hundred spells');
         for _, c in ipairs({ { 'Cure', 10, 'Memorandoll' }, { 'Hunters Prelude', 400, 'Rank 3' },
                              { 'Dispel', 9700, 'Rank 3' }, { 'Protect III', 4800, 'Rank 4' },

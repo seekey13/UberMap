@@ -2603,7 +2603,7 @@ return {
                 { 12432, 1508 }, { 12464, 2013 }, { 12560, 2319 }, { 12592, 2854 }, { 12688, 1237 },
                 { 12720, 1575 }, { 12816, 1861 }, { 12848, 2194 }, { 12944, 1128 }, { 12976, 1466 },
             } },
-            { name = "Wizardoll", map = 0, pos = "(G-10)", xy = { 0.4292, 0.598 }, kind = "magic", shop = "wizardoll",
+            { name = "Wizardoll", map = 0, pos = "(G-10)", xy = { 0.4308, 0.6138 }, kind = "magic", shop = "wizardoll",
               stock = {
                 { 4609, 10, need = "Memorandoll" }, { 4610, 90, need = "Memorandoll" },
                 { 4611, 500, need = "Rank 3" }, { 4612, 3500, need = "Rank 4" },
@@ -3219,7 +3219,7 @@ return {
                 { 16551, 3631, 15487, resale = true }, { 16641, 2870, 13845, resale = true },
                 { 16769, 2245, 13221, resale = true }, { 17043, 1735, 1839, resale = true },
             } },
-            { name = "Wizardoll", map = 0, pos = "(E-11)", xy = { 0.2916, 0.6867 }, kind = "magic", shop = "wizardoll",
+            { name = "Wizardoll", map = 0, pos = "(E-11)", xy = { 0.2943, 0.6764 }, kind = "magic", shop = "wizardoll",
               stock = {
                 { 4609, 10, need = "Memorandoll" }, { 4610, 90, need = "Memorandoll" },
                 { 4611, 500, need = "Rank 3" }, { 4612, 3500, need = "Rank 4" },
@@ -3966,7 +3966,7 @@ return {
                 { 4150, 2698 }, { 4148, 328 }, { 4151, 832 }, { 4112, 946 }, { 4128, 5025 },
                 { 5014, 112 }, { 4509, 12 }, { 2864, 10400 },
             } },
-            { name = "Wizardoll", map = 0, pos = "(J-10)", xy = { 0.6391, 0.6222 }, kind = "magic", shop = "wizardoll",
+            { name = "Wizardoll", map = 0, pos = "(J-10)", xy = { 0.6365, 0.6327 }, kind = "magic", shop = "wizardoll",
               stock = {
                 { 4609, 10, need = "Memorandoll" }, { 4610, 90, need = "Memorandoll" },
                 { 4611, 500, need = "Rank 3" }, { 4612, 3500, need = "Rank 4" },
