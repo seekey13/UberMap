@@ -2851,6 +2851,107 @@ local function icon_button(id, file, x, y, h, tint, tip)
 end
 
 --[[
+* Travel routes: the dashed lines between cities, from lib/routes.lua.  An
+* overlay like the zone maps, so a missing or broken file costs the lines and
+* nothing else.  One table rather than a handful of locals, for the reason
+* ZONES is one: the chunk is near Lua's 200-local ceiling.
+--]]
+local ROUTES = {
+    list    = { },
+    INK     = 0xFF161E2C,  -- dark brown, the colour the world map is inked in
+    INK_DIM = 0x40161E2C,  -- the same at a quarter, as COL_OUTLINE_DIM is
+    WIDTH   = 2.0,  -- screen pixels across a dash
+    DASH    = 6,    -- screen pixels along one
+    GAP     = 5,    -- screen pixels between two, at the least
+    CLEAR   = 5,    -- screen pixels left between a line's end and its marker
+    STEP    = 4,    -- screen pixels between the points a curve is traced at
+};
+
+function ROUTES.load()
+    local file = ('%s/lib/routes.lua'):fmt(addon.path);
+    local chunk, err = loadfile(file);
+    local ok, data = false, err;
+    if (chunk ~= nil) then
+        ok, data = pcall(chunk);
+    end
+    if (not ok or type(data) ~= 'table') then
+        notify(('%s failed to load: %s'):fmt(file, tostring(data)));
+        return;
+    end
+    ROUTES.list = data;
+end
+ROUTES.load();
+
+--[[
+* The marker a route's end is drawn to: the zone point itself where the zone
+* points are showing, or its group's overview icon where the overview is.  Nil
+* when neither is on the map, as under a zone map.
+--]]
+function ROUTES.marker(label)
+    local group = nil;
+    for _, ic in ipairs(ICONS) do
+        if (ic.label == label and ic.time == ui.time and not OVERVIEW[ic.group]) then
+            if (icon_visible(ic)) then
+                return ic;
+            end
+            group = ic.group;
+        end
+    end
+    if (group ~= nil) then
+        for _, ic in ipairs(ICONS) do
+            if (ic.label == group and OVERVIEW[ic.group] and icon_visible(ic)) then
+                return ic;
+            end
+        end
+    end
+    return nil;
+end
+
+--[[
+* Draws the routes on the map being looked at, under the markers.  Each stops
+* CLEAR short of the marker at either end, so neither the round points' empty
+* corners nor the nation art's border has a line running into it.  A route
+* fades back with its markers, but only once both of them have: one still lit
+* is where it goes.
+--]]
+function ROUTES.draw(origin_x, origin_y, view_w, view_h)
+    local dl = imgui.GetWindowDrawList();
+    for _, r in ipairs(ROUTES.list) do
+        local a = (r.time == ui.time) and ROUTES.marker(r.from) or nil;
+        local b = (a ~= nil) and ROUTES.marker(r.to) or nil;
+        if (b ~= nil and b ~= a) then
+            local pts = mm.route_points(
+                mm.to_screen(a.x, ui.pan_x, ui.zoom, origin_x),
+                mm.to_screen(a.y, ui.pan_y, ui.zoom, origin_y),
+                mm.to_screen(b.x, ui.pan_x, ui.zoom, origin_x),
+                mm.to_screen(b.y, ui.pan_y, ui.zoom, origin_y), r.bend);
+            -- The curve never strays outside its points' box, so a route
+            -- whose box is off the view is not traced.
+            local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge;
+            for _, p in ipairs(pts) do
+                x0, x1 = math.min(x0, p[1]), math.max(x1, p[1]);
+                y0, y1 = math.min(y0, p[2]), math.max(y1, p[2]);
+            end
+            if (x1 >= origin_x and x0 <= origin_x + view_w
+                and y1 >= origin_y and y0 <= origin_y + view_h) then
+                local poly = mm.trace(pts, ROUTES.STEP);
+                local s0 = mm.leave(poly, SCALE.px(a) / 2 + ROUTES.CLEAR,
+                                    a.border ~= false, false);
+                local s1 = mm.leave(poly, SCALE.px(b) / 2 + ROUTES.CLEAR,
+                                    b.border ~= false, true);
+                if (s0 ~= nil and s1 ~= nil and s1 > s0) then
+                    local col = (icon_dim(a) and icon_dim(b))
+                                and ROUTES.INK_DIM or ROUTES.INK;
+                    for _, d in ipairs(mm.dashes(poly, s0, s1, ROUTES.DASH, ROUTES.GAP)) do
+                        dl:AddLine({ d[1], d[2] }, { d[3], d[4] }, col, ROUTES.WIDTH);
+                    end
+                end
+            end
+        end
+    end
+end
+
+--[[
 * Draws every icon centred on its map coordinate, with a rounded black border
 * unless the entry sets border = false.  A hovered icon swaps to its _1 art
 * (Point_0.png -> Point_1.png); entries without one keep the art they have.
@@ -6069,9 +6170,11 @@ local function draw_map(view_w, view_h)
         imgui.Image(tonumber(ffi.cast('uint32_t', ui.texture)), { content_w, content_h });
         -- A zone map's art over the world, the world's markers (which it takes
         -- off once it shows), then the zone's own markers over both.
-        -- The zone's vendor points go between the art and its markers.
+        -- The zone's vendor points go between the art and its markers, and
+        -- the travel routes under the world's markers they join.
         ZONES.draw(origin_x, origin_y, view_w, view_h);
         VENDORS.dots(origin_x, origin_y, view_w, view_h, over_map);
+        ROUTES.draw(origin_x, origin_y, view_w, view_h);
         local hot_ic = draw_icons(origin_x, origin_y, view_w, view_h, over_map);
         ZONES.preload(hot_ic or (ui.gp_active and ui.gp_icon) or nil);
         ZONES.markers(origin_x, origin_y, view_w, view_h, over_map);

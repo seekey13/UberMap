@@ -24,6 +24,8 @@ The UberMap widget will open when approaching a warp point.
 
 The **Past**/**Present** switch at the head of the toolbar swaps between the two maps of Vana'diel. With the pad or the keys already driving the map, **Back** (**Select**) or **-** does the same.  
 
+**Travel routes** are dashed lines between cities, drawn under the markers. So far there's one, the airship between Port San d'Oria and Port Jeuno. Zoomed out, it joins San d'Oria's and Jeuno's nation icons instead. A route fades along with its markers once both of them are faded, and it isn't drawn on a zone map. The routes are listed in `lib/routes.lua`. Each one's curve is given relative to the straight line between its two ends, so it keeps its shape if a marker is moved.  
+
 ## Warp list
 
 Left-click a zone point — for a panel of that zone's destinations, or for a few zones, [a map of its own](#zone-maps). Clicking a row sends a Uberwarp command and closes the panel:
