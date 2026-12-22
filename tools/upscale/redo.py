@@ -33,6 +33,14 @@ line use their queue entry if there is one.
     tools/upscale/.venv/Scripts/python -I tools/upscale/redo.py --all --input lanczos --limit 20
 
 --input both (the default) tries the 512 original and a 2048 LANCZOS enlarge.
+
+--no-grid is for maps with no ruler grid, such as the sea route charts:
+
+    tools/upscale/.venv/Scripts/python -I tools/upscale/redo.py 46_0 58_0 59_0 --no-grid --input lanczos
+
+The prompt then says there is no grid to keep and none to draw, candidates are
+checked with check.py --no-grid (a grid drawn anyway fails as 'lines'), and
+nothing is regridded.  It takes keys, not --all.
 """
 
 import base64
@@ -72,15 +80,26 @@ SIZE = 2048
 WORKERS = 3
 MAX_REQUESTS = 3
 
-BASE_PROMPT = (
+NO_GRID = False                                 # set from --no-grid in main()
+
+PROMPT_HEAD = (
     "Upscale this exact map into a crisp, high-resolution version of the same picture. "
     "Render it natively at 2048 by 2048 pixels or larger; do not produce a smaller image. "
     "It is a hand-drawn fantasy parchment map and must stay identical in layout. "
     "Keep the exact framing and scale: do not zoom, crop, rotate or shift anything. "
+)
+PROMPT_GRID = (
     "The torn parchment edge and the ruler border (letters A to O along the top and bottom, "
     "numbers 1 to 15 down both sides) stay exactly where they are. "
     "Keep the thin brown square grid of 15 by 15 equal squares: every grid line runs edge to edge "
     "inside the border, straight, evenly spaced and clearly visible, including where it crosses the drawing. "
+)
+PROMPT_NO_GRID = (
+    "This map has no grid and no ruler: do not draw any grid lines, and do not add letters or numbers "
+    "along its edges. Keep its own border exactly as it is drawn and in the same place, and keep the edges "
+    "of the image as they are: do not add a torn edge or a frame. "
+)
+PROMPT_TAIL = (
     "Keep the parchment's own warm colour, its mottled stains and its creases; "
     "do not clean, whiten or flatten the paper. "
     "Keep every coastline, wall, path, fill colour, icon, arrow and the compass rose exactly where and as they are. "
@@ -88,8 +107,11 @@ BASE_PROMPT = (
     "Do not add or remove anything. "
     "Only make the existing lines, letters and textures sharp and clean, with no blur, pixelation or blockiness."
 )
+BASE_PROMPT = PROMPT_HEAD + PROMPT_GRID + PROMPT_TAIL
+NO_GRID_PROMPT = PROMPT_HEAD + PROMPT_NO_GRID + PROMPT_TAIL
 SENTENCE = {
     "grid": "The grid is the most important part: all 14 inner grid lines in each direction must be present.",
+    "lines": "The most important part: draw no straight line across the map that the original does not have.",
     "frame": "The outer border must touch the same edges of the image as in the original; the drawing must not grow or shrink.",
     "place": "Every shape and word must stay in its exact position; compare closely with the original.",
     "tone": "Match the original's colours exactly; the paper must not become paler or yellower.",
@@ -230,6 +252,8 @@ def additions(problems):
     extra = []
     if "grid" in problems:
         extra.append(SENTENCE["grid"])
+    if "lines" in problems:
+        extra.append(SENTENCE["lines"])
     if "scaled" in problems or "border" in problems:
         extra.append(SENTENCE["frame"])
     if "drawing" in problems or "moved" in problems:
@@ -241,14 +265,16 @@ def additions(problems):
     return extra
 
 
-def build_prompt(problems, note=""):
+def build_prompt(problems, note="", grid=True):
+    """grid=False: the map has no ruler grid, so the prompt says not to draw one."""
+    base = BASE_PROMPT if grid else NO_GRID_PROMPT
     note = (note or "").strip()
     if note:
-        return BASE_PROMPT + " " + note, []
+        return base + " " + note, []
     extra = additions(problems)
     if not extra:
-        return BASE_PROMPT, extra
-    return BASE_PROMPT + " " + " ".join(extra), extra
+        return base, extra
+    return base + " " + " ".join(extra), extra
 
 
 # ---------------------------------------------------------------- API
@@ -378,7 +404,12 @@ def save_native(blob: bytes, dest: Path):
 
 
 def run_checker(game: Path, candidate: Path, regrid_out: Path | None = None):
-    cmd = [str(PY), "-I", str(CHECK), str(game), str(candidate), "--json"]
+    if NO_GRID:
+        if regrid_out is not None:
+            raise RuntimeError("no regrid on a map with no grid")
+        cmd = [str(PY), "-I", str(CHECK), str(game), str(candidate), "--json", "--no-grid"]
+    else:
+        cmd = [str(PY), "-I", str(CHECK), str(game), str(candidate), "--json"]
     if regrid_out is not None:
         assert_safe_write(regrid_out)
         cmd = [
@@ -517,7 +548,7 @@ def generate_variant(api_key, key, variant, prompt, n, stamp):
 
 
 def generate_map(api_key, key, problems, note, n, variants, stamp):
-    prompt, extra = build_prompt(problems, note)
+    prompt, extra = build_prompt(problems, note, grid=not NO_GRID)
     by_variant = {}
     for variant in variants:
         cands, errors, refusals, requests = generate_variant(
@@ -531,7 +562,7 @@ def generate_map(api_key, key, problems, note, n, variants, stamp):
 
 
 def maybe_regrid(key: str, chosen: dict):
-    if chosen is None or chosen["pass"]:
+    if chosen is None or chosen["pass"] or NO_GRID:
         return chosen, False
     if chosen["problems"] != ["grid"]:
         return chosen, False
@@ -661,6 +692,8 @@ def decide_and_log(result):
         "new_score": None if chosen is None else chosen["score"],
         "refusals": refusals,
     }
+    if NO_GRID:
+        row["no_grid"] = True
     if errors:
         row["errors"] = errors
     append_log(row)
@@ -725,11 +758,15 @@ def parse_args(argv):
     ap.add_argument("--n", type=int, default=1, help="images per request (default 1)")
     ap.add_argument("--max-requests", type=int, default=MAX_REQUESTS)
     ap.add_argument("--workers", type=int, default=WORKERS)
+    ap.add_argument("--no-grid", action="store_true",
+                    help="the maps have no ruler grid (the sea route charts): ask for none, check with check.py --no-grid, never regrid")
     a = ap.parse_args(argv)
     if a.all and a.keys:
         raise SystemExit("pass keys or --all, not both")
     if not a.all and not a.keys:
         raise SystemExit("pass map keys, or --all")
+    if a.no_grid and a.all:
+        raise SystemExit("--no-grid takes the gridless maps' keys, not --all (the queue's maps have grids)")
     return a
 
 
@@ -757,9 +794,10 @@ def work(api_key, entry, n, variants):
 
 
 def main(argv):
-    global MAX_REQUESTS, OUT
+    global MAX_REQUESTS, OUT, NO_GRID
     a = parse_args(argv)
     MAX_REQUESTS = a.max_requests
+    NO_GRID = a.no_grid
     OUT = Path(a.out)
     if is_protected(OUT):
         raise SystemExit(f"--out must not be under G:\\test or R:\\: {OUT}")

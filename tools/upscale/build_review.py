@@ -51,6 +51,11 @@ averaging, both lightly blurred so dither and block noise do not count):
 
 They are kept in <out>/metrics.json against each pair's size and time, so a
 rebuild only measures what changed.  Needs Pillow and NumPy.
+
+measure(..., grid=False) is for a picture with no ruler grid, such as the sea
+route charts (46_0, 58_0, 59_0): the ruler's checks are left out, and a grid
+Grok draws across it anyway fails as 'lines' (added_lines).  check.py and
+redo.py take it as --no-grid; the page always measures with the grid.
 """
 
 import argparse
@@ -196,18 +201,19 @@ def grid_check(gs, ga, missing=None):
     return (n_kept / n_all if n_all else 1.0), lost, (float(np.median(offs)) if offs else 0.0)
 
 
-def drawing_check(gs, ga):
+def drawing_check(gs, ga, grid=True):
     """Does the drawing match, cell by cell?  gs, ga: grey at 512.  The fine
     detail of each (line work, lettering, icons: what is left after taking away
     a 3 px blur, with the ruler's own lines blanked) is correlated cell by cell,
     after a 1 px blur so a pixel of drift does not count.  Paper colour and
     mottling are coarser than this and do not count.  Returns the median
     correlation over cells that hold any drawing, the cells under 0.4 (worst
-    first), and the ruler border's correlation (the A-O, 1-15 lettering)."""
+    first), and the ruler border's correlation (the A-O, 1-15 lettering).
+    grid=False: the map has no ruler, so nothing is blanked."""
     hs = blur(gs - blur(gs, 3), 1)
     ha = blur(ga - blur(ga, 3), 1)
     keep = np.ones_like(gs, bool)
-    for g in GRID:
+    for g in GRID if grid else ():
         keep[:, g - 1:g + 2] = False
         keep[g - 1:g + 2, :] = False
 
@@ -318,6 +324,37 @@ def geometry(gs, ga):
     return out, err
 
 
+# Grey levels: on a chart with no grid, the game map against itself adds 0 and
+# upscales without a grid add at most 1.8; the grids Grok drew on 46_0, 58_0
+# and 59_0 (2026-12-22) added 53 to 129.
+LINE_ADDED = 5.0
+
+
+def added_lines(gs, ga):
+    """Straight lines the upscale draws across a map that has none there, as
+    Grok does when it puts a grid on a chart without one.  gs, ga: grey at 1024.
+    A line running the length of the map darkens its column's (or row's) mean
+    fine detail over the inside of the map; drawing, lettering and paper are not
+    lined up, so they average away.  Where the upscale's mean lies LINE_ADDED or
+    more below the game's darkest within 4 px, it has a line the game lacks.
+    Returns those lines, strongest first, as 'x154'/'y240' in 512-map px."""
+    lo, hi = 64, 960                                # inside the frame
+    hs, ha = gs - blur(gs, 4), ga - blur(ga, 4)
+    found = []
+    for axis, ps, pa in (('x', hs[lo:hi].mean(0), ha[lo:hi].mean(0)),
+                         ('y', hs[:, lo:hi].mean(1), ha[:, lo:hi].mean(1))):
+        near = np.lib.stride_tricks.sliding_window_view(np.pad(ps, 4, mode='edge'), 9).min(1)
+        added = near - pa
+        peaks = []
+        for i in np.argsort(-added[lo:hi]) + lo:
+            if added[i] < LINE_ADDED:
+                break
+            if all(abs(i - j) > 8 for _, j in peaks):
+                peaks.append((float(added[i]), int(i)))
+        found += [(v, f'{axis}{i // 2}') for v, i in peaks]
+    return [n for _, n in sorted(found, reverse=True)]
+
+
 # What counts as a problem, and how much it weighs in the "biggest problems"
 # order.  Set by looking at the maps either side of each line: the major ones
 # are what an upscale must not do; the minor ones (paler paper, a compass
@@ -326,7 +363,10 @@ def problems(m):
     p = []
     if m['geo_err'] > 3:
         p.append(('scaled', 3 + m['geo_err'] / 2))
-    if m['grid'] < 0.8 or len(m['grid_lost']) >= 2:
+    if m.get('no_grid'):
+        if m['lines_added']:
+            p.append(('lines', 3 + 0.25 * len(m['lines_added'])))
+    elif m['grid'] < 0.8 or len(m['grid_lost']) >= 2:
         p.append(('grid', 3 + 4 * (1 - m['grid']) + 0.25 * len(m['grid_lost'])))
     if m['draw'] < 0.7 or len(m['draw_bad']) >= 6:
         p.append(('drawing', 2 + 4 * max(0, 0.75 - m['draw']) + 0.15 * len(m['draw_bad'])))
@@ -364,7 +404,8 @@ def fixable(m):
     return ['offgrid'] if m['grid_err'] is not None and m['grid_err'] > AL.TOL else []
 
 
-def measure(src_path, ai_path):
+def measure(src_path, ai_path, grid=True):
+    """grid=False: the game map has no ruler grid (see the module's notes)."""
     src = Image.open(src_path).convert('RGBA')
     W, H = src.size
     k = W / 512
@@ -418,24 +459,27 @@ def measure(src_path, ai_path):
     a512 = ai.resize((512, 512), Image.BOX)
     g1 = np.asarray(s512.resize((1024, 1024), Image.NEAREST).convert('L'), dtype=np.float64)
     a1 = np.asarray(ai.resize((1024, 1024), Image.BOX).convert('L'), dtype=np.float64)
-    gk, glost, goff = grid_check(g1, a1)
+    gk, glost, goff = grid_check(g1, a1) if grid else (None, [], None)
     geo, geo_err = geometry(g1, a1)
     draw, bad, frame = drawing_check(np.asarray(s512.convert('L'), dtype=np.float64),
-                                     np.asarray(a512.convert('L'), dtype=np.float64))
+                                     np.asarray(a512.convert('L'), dtype=np.float64), grid)
     wide = ImageFilter.GaussianBlur(10)
     tone = np.sqrt(((lab(np.asarray(s512.filter(wide), dtype=np.float64))
                      - lab(np.asarray(a512.filter(wide), dtype=np.float64))) ** 2).sum(-1))[16:496, 16:496]
 
     # where the ruler's lines lie; the paper's texture, compared once aligned
     game_big, ai_big = AL.load(src_path, ai_path)
-    gsum, glines = AL.measure_grid(game_big, ai_big)
-    if gsum['measurable'] and gsum['err'] > AL.TOL:
-        ai_big = AL.warp(ai_big, glines)
+    if grid:
+        gsum, glines = AL.measure_grid(game_big, ai_big)
+        if gsum['measurable'] and gsum['err'] > AL.TOL:
+            ai_big = AL.warp(ai_big, glines)
+    else:                                           # no ruler's lines to find or align by
+        gsum = {'err': None, 'axes': {'x': {}, 'y': {}}}
     alpha512 = (np.asarray(src.resize((512, 512), Image.NEAREST if W < 512 else Image.BOX))[..., 3] > 200)
     tc, te, tl, tat = texture_check(s512, ai_big.resize((512, 512), Image.BOX), alpha512)
 
     f = 512 / W                                     # report offsets in 512-map px
-    r2 = lambda v: round(float(v), 2)
+    r2 = lambda v: None if v is None else round(float(v), 2)
     m = {
         'de_mean': r2(inside.mean()), 'de_p95': r2(np.percentile(inside, 95)),
         'worst': r2(worst), 'worst_at': worst_at,
@@ -450,6 +494,9 @@ def measure(src_path, ai_path):
         'grid_bend': max((gsum['axes'][ax].get('bend') or 0) for ax in 'xy'),
         'tex_corr': r2(tc), 'tex_energy': r2(te), 'tex_lost': r2(tl), 'tex_at': tat[:8],
     }
+    if not grid:
+        m['no_grid'] = True
+        m['lines_added'] = added_lines(g1, a1)
     p = problems(m)
     m['problems'] = [n for n, _ in p]
     m['minor'] = minor_problems(m)

@@ -2,7 +2,7 @@
 UberMap - pass or fail one AI upscale against the game's map it was made from.
 
     tools/upscale/.venv/Scripts/python -I tools/upscale/check.py GAME.png UPSCALE.png
-        [--json] [--align OUT.png] [--regrid OUT.png]
+        [--json] [--align OUT.png] [--regrid OUT.png] [--no-grid]
 
 Measures UPSCALE against GAME with build_review.py's measures and prints the
 verdict: PASS, or FAIL with the problems found.  Exit code 0 on a pass, 1 on a
@@ -37,6 +37,16 @@ length of ruler line is missing, each line as dark as it is in the game's map
 does so when the drawing is where it belongs (frame off by 1.5 game px or
 less); otherwise the lines would not meet the art, and it exits 1 without
 writing.  It is the last resort when regenerating keeps losing the grid.
+
+--no-grid is for a game map with no ruler grid (the sea route charts 46_0,
+58_0 and 59_0).  grid and offgrid do not apply, and border compares the
+chart's own border; instead
+
+  lines     the upscale draws a straight line across the map where the game's
+            map has none: a grid Grok added (build_review.added_lines)
+
+--align and --regrid both work from the ruler's lines, so they are refused
+with it.
 """
 
 import argparse
@@ -102,7 +112,10 @@ def main():
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--align', metavar='OUT.png', help='align the grid first, writing the result here')
     ap.add_argument('--regrid', metavar='OUT.png')
+    ap.add_argument('--no-grid', action='store_true', help='the game map has no ruler grid')
     a = ap.parse_args()
+    if a.no_grid and (a.align or a.regrid):
+        ap.error('--align and --regrid work from the ruler grid: not with --no-grid')
     try:
         if a.align:
             r = A.align(a.game, a.upscale, a.align)
@@ -119,7 +132,7 @@ def main():
                 sys.exit(1)
             print(f'regridded {n} line length(s) -> {a.regrid}')
             a.upscale = a.regrid
-        m = B.measure(a.game, a.upscale)
+        m = B.measure(a.game, a.upscale, grid=not a.no_grid)
     except (OSError, ValueError) as e:
         print(f'ERROR: {e}')
         sys.exit(2)
@@ -128,6 +141,14 @@ def main():
     m['pass'] = not m['problems']
     if a.json:
         print(json.dumps(m))
+    elif a.no_grid:
+        added = m['lines_added']
+        print(('PASS' if m['pass'] else 'FAIL: ' + ', '.join(m['problems'])) +
+              f"  (lines added {len(added)}{' at ' + ' '.join(added[:6]) if added else ''}, "
+              f"frame off {m['geo_err']} px, drawing {m['draw']}, "
+              f"moved {m['local']} px, tone {m['tone']}, border {m['frame']}, "
+              f"texture {m['tex_corr']}/{m['tex_energy']}"
+              + (f"; minor: {', '.join(m['minor'])}" if m['minor'] else '') + ')')
     else:
         print(('PASS' if m['pass'] else 'FAIL: ' + ', '.join(m['problems'])) +
               f"  (grid {m['grid']:.0%}, frame off {m['geo_err']} px, drawing {m['draw']}, "

@@ -138,7 +138,7 @@ A prompt is only a request, so the checks are now in code, on the pixels:
 | Where | What it does |
 |---|---|
 | `native.py` | Measures fine detail: power at 0.30-0.45 cycles/px against 0.15-0.22, in dB. Native 2048 measured -8.8 to -11.6; enlarged measured -21 to -26. The threshold is -16. It doesn't rely on any report. |
-| `redo.py` | Refuses any image under 2048; never enlarges; refuses an image the API enlarged itself. The first refusal stops the run. HTTP 402 (no credit) stops it. No fallback resolution. Writes only to `~/MapUpscale/native_2k`. |
+| `redo.py` | Refuses any image under 2048; never enlarges; refuses an image the API enlarged itself. The first refusal stops the run. HTTP 402 (no credit) stops it. No fallback resolution. Writes only to `~/MapUpscale/native_2k`. `--no-grid` (with keys, not `--all`) is for the gridless sea charts: its prompt says not to draw a grid, and `check.py --no-grid` fails a drawn one as `lines`. It redid 46_0, 58_0 and 59_0 on 2026-12-22. |
 | `bot_drive.mjs` | Sends one job first. Sends more only once that result is native 2048, by both the bot's `native_size` and `native.py`. Any later enlarged result stops new sends. Every note asks for native 2048, or an error, never an enlargement. |
 | `triage.py` | Measures every upscale. An enlarged redo of a turned-down picture is held back. Among upscales that pass, a native one wins. |
 | Review page | Badge "native 2K"; filters "Native 2K" and "Enlarged: needs a native 2K redo"; a Resolution row with the dB figure. |
