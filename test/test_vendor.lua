@@ -167,6 +167,22 @@ eq(V.stock_price({ 4112, 95 }), '95 gil', 'a fixed price');
 eq(V.stock_price({ 4112, 15, 28 }), '15-28 gil', 'a guild price');
 eq(V.stock_price({ 4112, 15, 28, resale = true }), '15-28 gil *', 'a resale price, marked');
 eq(V.stock_price({ 4112 }), nil, 'an entry with no price');
+eq(V.price(7500), '7,500 gil', 'price: gil is the default unit');
+eq(V.price(7500, nil, 'gil'), '7,500 gil', 'price: gil by name');
+eq(V.price(50, nil, 'sparks'), '50 sparks', 'price: in sparks');
+eq(V.price(1561, 1747, 'sparks'), '1,561-1,747 sparks', 'price: a range in sparks');
+eq(V.price(1561, 1561, 'sparks'), '1,561 sparks', 'price: a range of one in sparks');
+eq(V.price(nil, nil, 'sparks'), nil, 'price: no price in sparks either');
+eq(V.stock_price({ 4112, 95 }, { shop = 'sparks' }), '95 sparks', 'stock_price: a sparks vendor');
+eq(V.stock_price({ 4112, 95 }, { shop = 'nation' }), '95 gil', 'stock_price: a gil vendor');
+eq(V.stock_price({ 4112, 95 }, nil), '95 gil', 'stock_price: no vendor is gil');
+eq(V.stock_price({ 4112, 15, 28, resale = true }, { shop = 'guild' }), '15-28 gil *', 'stock_price: a guild\'s resale entry');
+eq(V.stock_price({ 4112 }, { shop = 'sparks' }), nil, 'stock_price: no price in sparks');
+eq(V.stock_price({ 4611, 500, need = 'Rank 3' }, { shop = 'wizardoll' }), '500 sparks, Rank 3', 'stock_price: a need after the price');
+eq(V.stock_price({ 4611, 15, 28, resale = true, need = 'Rank 3' }, { shop = 'guild' }), '15-28 gil, Rank 3 *', 'stock_price: need, then the resale mark');
+eq(V.stock_price({ 4611, 500 }, { shop = 'wizardoll' }), '500 sparks', 'stock_price: no need, unchanged');
+eq(V.stock_price({ 4611, 500, need = 'Rank 3' }, { shop = 'sparks' }), '500 sparks, Rank 3', 'stock_price: a need on any vendor');
+eq(V.UNIT.wizardoll, 'sparks', 'the Wizardoll prices in sparks');
 eq(V.RESALE_NOTE:sub(1, 2), '* ', 'the note starts with the mark it explains');
 eq(V.hours({ 8, 23, 6 }), 'Open 8:00-23:00, closed Lightsday', 'guild hours');
 eq(V.hours({ 1, 18 }), 'Open 1:00-18:00', 'no holiday');
@@ -223,6 +239,62 @@ for i = 1, 40 do
     many.stock[i] = { 4112, i };
 end
 eq(#V.detail(idx, many, 'Z', nil).items, 40, 'a long stock is all there: the panel scrolls');
+
+-- sparks: a vendor whose prices are sparks of eminence ------------------------------
+
+local SPARKS = {
+    items = DATA.items,
+    zones = {
+        [240] = { name = 'Port Windurst', vendors = {
+            { name = 'Aroro', map = 0, pos = '(H-8)', xy = { 0.45, 0.51 }, kind = 'magic', shop = 'nation',
+              stock = { { 4828, 95 } } },
+            { name = 'Eminent', map = 0, pos = '(F-6)', xy = { 0.3, 0.3 }, kind = 'other', shop = 'sparks',
+              stock = { { 4828, 10 }, { 4112, 1561 } } },
+        } },
+    },
+};
+local sidx = V.index(SPARKS);
+d = V.detail(sidx, SPARKS.zones[240].vendors[2], 'Port Windurst', nil);
+eq(d.notes[1], 'Sparks are earned from Records of Eminence', 'a sparks vendor says what it takes');
+eq(d.notes[2], 'Needs Rank 5 and Limit Break 1', 'and what CatsEye asks before it will trade');
+eq(d.items[1].name .. ' ' .. d.items[1].price, 'Poison 10 sparks', 'its items are priced in sparks');
+eq(d.items[2].price, '1,561 sparks', 'thousands in sparks');
+d = V.detail(sidx, SPARKS.zones[240].vendors[1], 'Port Windurst', nil);
+eq(#d.notes, 0, 'a gil vendor has no sparks note');
+eq(d.items[1].price, '95 gil', 'and prices in gil');
+
+s = V.search(sidx, joined, 'poison');
+eq(#s.rows, 2, 'sparks search: a gil seller and a sparks seller');
+local unit = { };
+for _, r in ipairs(s.rows) do
+    unit[r.v.name] = r.price;
+end
+eq(unit.Aroro, '95 gil', 'sparks search: the gil vendor\'s row in gil');
+eq(unit.Eminent, '10 sparks', 'sparks search: the sparks vendor\'s row in sparks');
+
+-- wizardoll: sparks, and the rank each spell needs ---------------------------------
+
+local WIZ = {
+    items = DATA.items,
+    zones = {
+        [240] = { name = 'Port Windurst', vendors = {
+            { name = 'Wizardoll', map = 0, pos = '(F-6)', xy = { 0.3, 0.3 }, kind = 'magic', shop = 'wizardoll',
+              stock = { { 4828, 10, need = 'Memorandoll' }, { 4612, 500, need = 'Rank 3' } } },
+        } },
+    },
+};
+local widx = V.index(WIZ);
+d = V.detail(widx, WIZ.zones[240].vendors[1], 'Port Windurst', nil);
+local wnotes = { 'Sparks are earned from Records of Eminence', 'Teaches the spell itself: no scroll is given',
+                 'Each spell also needs the key item or rank shown', 'Ninjutsu comes with 99 of its ninja tools',
+                 'Also makes Eminence armor from augmented gear' };
+eq(#d.notes, #wnotes, 'wizardoll: five notes');
+for i, n in ipairs(wnotes) do
+    eq(d.notes[i], n, 'wizardoll: note ' .. i);
+    eq(d.notes[i] ~= 'Needs Rank 5 and Limit Break 1', true, 'wizardoll: note ' .. i .. ' is not the sparks NPCs\' rank');
+end
+eq(d.items[1].name .. ' ' .. d.items[1].price, 'Poison 10 sparks, Memorandoll', 'wizardoll: an item carries its need');
+eq(d.items[2].price, '500 sparks, Rank 3', 'wizardoll: and the next');
 
 -- legend ---------------------------------------------------------------------------
 
@@ -307,6 +379,33 @@ for text, pos in pairs(want) do
 end
 eq(p.lit['Port Windurst'] and p.lit["Port San d'Oria"] and p.lit['Bastok Markets'], true,
    'the three towns are lit');
+
+-- The sparks vendors sell Scroll of Instant Warp for 10 sparks.
+local iw = V.search(real, rj, 'instant warp');
+assert(iw ~= nil, 'Instant Warp is sold');
+local sparkrows = { };
+for _, r in ipairs(iw.rows) do
+    if (r.v.shop == 'sparks') then
+        sparkrows[#sparkrows + 1] = r;
+        eq(r.price, '10 sparks', r.v.name .. ' sells Instant Warp for 10 sparks');
+    end
+end
+eq(#sparkrows, 3, 'the three sparks vendors are found by the search');
+
+-- The Wizardoll teaches Cure for 10 sparks, to Memorandoll rank, in three towns.
+local cu = V.search(real, rj, 'cure');
+assert(cu ~= nil, 'Cure is sold');
+local wizrows, gilrows = 0, 0;
+for _, r in ipairs(cu.rows) do
+    if (r.v.name == 'Wizardoll' and r.item == 'Cure') then
+        wizrows = wizrows + 1;
+        eq(r.price, '10 sparks, Memorandoll', 'the Wizardoll sells Cure for 10 sparks, Memorandoll');
+    elseif (r.v.shop ~= 'wizardoll' and r.price:find(' gil', 1, true)) then
+        gilrows = gilrows + 1;
+    end
+end
+eq(wizrows, 3, 'the three Wizardolls are found by the search');
+eq(gilrows > 0, true, 'and the gil sellers of Cure among them');
 
 -- The box only searches the items once no point is named by the query, the
 -- way search_prep in ubermap.lua decides it: 'poison' names no point, so it
