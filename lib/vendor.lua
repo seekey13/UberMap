@@ -294,9 +294,9 @@ local function gil(n)
 end
 
 -- What a shop takes instead of gil, by the vendor's shop: a Records of
--- Eminence NPC sells for sparks of eminence, a conquest guard for conquest
--- points.
-M.UNIT = { sparks = 'sparks', conquest = 'CP' };
+-- Eminence NPC sells for sparks of eminence, and so does the Wizardoll; a
+-- conquest guard sells for conquest points.
+M.UNIT = { sparks = 'sparks', wizardoll = 'sparks', conquest = 'CP' };
 
 -- A conquest guard's item that needs the buyer's nation placed in conquest,
 -- by the place it must hold at worst.
@@ -320,13 +320,14 @@ end
 
 --[[
 * A stock entry's price as a row shows it: { id, price }, or a guild's
-* { id, lowest, highest }, marked '*' where the guild has the item only once
-* players sell it some (M.RESALE_NOTE).  'v' is the vendor selling it, whose
-* shop says what the price is counted in (M.UNIT).  A conquest guard's entry
-* may say whose gear it is, where the guard sells more than one nation's, the
-* rank a buyer needs and the place their nation must hold, which follow the
-* price: '16,000 CP, Bastok, rank 5, 1st place'.  nil for an entry with no
-* price.
+* { id, lowest, highest }, followed by what else buying it takes where the
+* entry says, and marked '*' where the guild has the item only once players
+* sell it some (M.RESALE_NOTE).  'v' is the vendor selling it, whose shop says
+* what the price is counted in (M.UNIT).  A conquest guard's entry may say
+* whose gear it is, where the guard sells more than one nation's, the rank a
+* buyer needs and the place their nation must hold: '16,000 CP, Bastok, rank 5,
+* 1st place'.  Any other entry may carry a 'need': '500 sparks, Rank 3'.  nil
+* for an entry with no price.
 --]]
 function M.stock_price(s, v)
     local p = M.price(s[2], s[3], M.UNIT[(v or { }).shop]);
@@ -341,6 +342,9 @@ function M.stock_price(s, v)
     end
     if (s.place ~= nil) then
         p = ('%s, %s'):format(p, M.PLACE[s.place] or ('place %d'):format(s.place));
+    end
+    if (s.need ~= nil) then
+        p = p .. ', ' .. s.need;
     end
     if (s.resale) then
         p = p .. ' *';
@@ -432,6 +436,13 @@ function M.detail(idx, v, zone_name, set)
         d.notes[#d.notes + 1] = 'Sparks are earned from Records of Eminence';
         -- CatsEye's own rule for the sparks store (bg-wiki's CatsEyeXI NPCs page).
         d.notes[#d.notes + 1] = 'Needs Rank 5 and Limit Break 1';
+    elseif (v.shop == 'wizardoll') then
+        -- CatsEye's own NPC (bg-wiki's CatsEyeXI NPCs page).
+        d.notes[#d.notes + 1] = 'Sparks are earned from Records of Eminence';
+        d.notes[#d.notes + 1] = 'Teaches the spell itself: no scroll is given';
+        d.notes[#d.notes + 1] = 'Each spell also needs the key item or rank shown';
+        d.notes[#d.notes + 1] = 'Ninjutsu comes with 99 of its ninja tools';
+        d.notes[#d.notes + 1] = 'Also makes Eminence armor from augmented gear';
     end
     -- Four lots, in order: wanted and stocked, wanted resale, the rest
     -- stocked, the rest resale.

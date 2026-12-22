@@ -466,6 +466,63 @@ eq(M.standing(npcs[1]), true, 'a live row stands');
 eq(M.standing(npcs[2]), false, 'a hidden row doesn\'t');
 eq(M.standing(npcs[3]), false, 'a row at 0, 0, 0 doesn\'t');
 
+-- What CatsEye has: content tags, and the level cap.
+local tagged = M.parse_npc_list([[
+INSERT INTO `npc_list` VALUES (17760500,'Plain','Plain',0,1,2,3,7,40,40,0,1,0,0,27,0x00,32,NULL,1);
+INSERT INTO `npc_list` VALUES (17760501,'Tagged','Tagged',0,1,2,3,7,40,40,0,1,0,0,27,0x00,32,'SOA',1);
+]], { Plain = true, Tagged = true });
+eq(tagged[1].tag, nil, 'npc_list: a NULL content tag is nil');
+eq(tagged[2].tag, 'SOA', 'npc_list: a content tag');
+
+eq(M.on_catseye(nil, 'Aroro'), true, 'on CatsEye: no content tag');
+for _, t in ipairs({ 'COP', 'TOAU', 'WOTG' }) do
+    eq(M.on_catseye(t, 'Aroro'), true, 'on CatsEye: ' .. t);
+end
+eq(M.on_catseye('SOA', 'Theraisie'), false, 'on CatsEye: SOA is not');
+eq(M.on_catseye('SOA', 'Rolandienne'), true, 'on CatsEye: SOA, but a confirmed NPC');
+eq(M.on_catseye('SOA', 'Curio_Vendor_Moogle'), true, 'on CatsEye: SOA, but the Curio Vendor Moogle');
+eq(M.on_catseye('ABYSSEA', 'Kindlix'), false, 'on CatsEye: Abyssea is not');
+eq(M.on_catseye('ROV', 'X'), false, 'on CatsEye: ROV is not');
+
+local gear = M.parse_gear_levels([[
+INSERT INTO `item_equipment` VALUES (28546,'capacity_ring',99,0,4194303,0,0,0,24576,0,0,0);
+INSERT INTO `item_equipment` VALUES (12345,'bronze_cap',1,0,4194303,0,0,0,1,0,0,0);
+]]);
+eq(gear[28546], 99, 'item_equipment: a level');
+eq(gear[12345], 1, 'item_equipment: another level');
+eq(gear[999], nil, 'item_equipment: an id not in the text');
+
+local function jobs(at, level)
+    local h = { };
+    for i = 1, 22 do
+        h[i] = '00';
+    end
+    h[at + 1] = ('%02x'):format(level);
+    return '0x' .. table.concat(h);
+end
+local spells = M.parse_spell_levels(([[
+INSERT INTO `spell_list` VALUES (1,'cure',0x00000100030005000000000000000000000000050000,6,1,1,1,0);
+INSERT INTO `spell_list` VALUES (2,'distract',0x00000000230000000000000000000000000000000000,6,1,1,1,0);
+INSERT INTO `spell_list` VALUES (3,'late',%s,6,1,1,1,0);
+INSERT INTO `spell_list` VALUES (4,'nobody',0x00000000000000000000000000000000000000000000,6,1,1,1,0);
+]]):format(jobs(2, 0x50)));
+eq(spells.cure, 1, 'spell_list: the lowest level of any job');
+eq(spells.distract, 35, 'spell_list: a single job');
+eq(spells.late, 80, 'spell_list: a level 80 spell');
+eq(spells.nobody, false, 'spell_list: a spell no job learns');
+
+local sgear = { [900] = 76, [901] = 75 };
+local sspells = { poison = 75, late = 80, nobody = false };
+local function scroll(name) return { name = name, sortname = name, ah = 29 }; end
+eq(M.sold(5106, { name = 'inundation' }, sgear, sspells), false, 'sold: Inundation is not');
+eq(M.sold(900, { name = 'hat' }, sgear, sspells), false, 'sold: gear above level 75 is not');
+eq(M.sold(901, { name = 'cap' }, sgear, sspells), true, 'sold: gear at level 75 is');
+eq(M.sold(1, scroll('scroll_of_late'), sgear, sspells), false, 'sold: a scroll of a level 80 spell is not');
+eq(M.sold(2, scroll('scroll_of_poison'), sgear, sspells), true, 'sold: a scroll of a level 75 spell is');
+eq(M.sold(3, scroll('scroll_of_nobody'), sgear, sspells), false, 'sold: a scroll of a spell no job learns is not');
+eq(M.sold(4181, scroll('scroll_of_instant_warp'), sgear, sspells), true, 'sold: a scroll with no spell is');
+eq(M.sold(4112, { name = 'potion' }, sgear, sspells), true, 'sold: a plain item is');
+
 local items = M.parse_items([[
 SET @BLACK_MAGIC  =  29; -- Scrolls->Black Magic
 SET @NONE         =   0;
@@ -594,6 +651,43 @@ do
     eq(t:find('{ 4602 },', 1, true) ~= nil, true, 'render: { id } unchanged');
     local st = (assert(loadstring or load)(t)()).zones[240].vendors[1].stock;
     eq(st[2].resale, true, 'render: resale loads back');
+end
+
+do
+    local t = M.render({ [4609] = { 'Cure', 'scroll of cure', 29 } }, { [230] = { name = 'Z', vendors = {
+        { name = 'W', x = 1, y = 0, kind = 'magic', shop = 'wizardoll',
+          stock = { { 4609, 10, need = 'Memorandoll' }, { 4611, 500, need = 'Rank 3' },
+                    { 4600, 15, 28, resale = true, need = 'Rank 4' } } },
+    } } });
+    eq(t:find('{ 4609, 10, need = "Memorandoll" },', 1, true) ~= nil, true, 'render: an entry with a need');
+    eq(t:find('need = "Rank 3"', 1, true) ~= nil, true, 'render: the need is quoted');
+    eq(t:find('{ 4600, 15, 28, resale = true, need = "Rank 4" },', 1, true) ~= nil, true, 'render: need after resale');
+    local st = (assert(loadstring or load)(t)()).zones[230].vendors[1].stock;
+    eq(st[2].need, 'Rank 3', 'render: need loads back');
+    eq(st[3].need .. tostring(st[3].resale), 'Rank 4true', 'render: need and resale load back');
+end
+
+-- Wizardoll: item_ids, and the stock out of the scrolls the game has ----------------
+do
+    local ids = M.item_ids({ [20] = { name = 'b', sortname = 'b', ah = 0 }, [10] = { name = 'b', sortname = 'b', ah = 0 },
+                                [30] = { name = 'c', sortname = 'c', ah = 0 } });
+    eq(ids.b, 10, 'item_ids: the lowest id of a shared name');
+    eq(ids.c, 30, 'item_ids: a name of one id');
+    eq(ids.d, nil, 'item_ids: an unknown name');
+    local stock, unknown = M.wizardoll_stock({ scroll_of_cure = 4609, scroll_of_hunters_prelude = 5009,
+                                               scroll_of_flash = 4600 });
+    eq(#stock, 3, 'wizardoll_stock: one entry per known scroll');
+    eq(stock[1][1] .. ':' .. stock[1][2] .. ':' .. stock[1].need, '4609:10:Memorandoll', 'wizardoll_stock: Cure');
+    eq(stock[2][1] .. ':' .. stock[2][2] .. ':' .. stock[2].need, '4600:4200:Rank 4', 'wizardoll_stock: Flash, in list order');
+    eq(stock[3][1] .. ':' .. stock[3][2] .. ':' .. stock[3].need, '5009:400:Rank 3', 'wizardoll_stock: Hunters Prelude');
+    eq(#unknown, #M.WIZARDOLL.stock - 3, 'wizardoll_stock: the rest are unknown');
+    eq(#M.wizardoll_stock({ }), 0, 'wizardoll_stock: no scrolls, no stock');
+    eq(#M.WIZARDOLL.stock, 100, 'the Wizardoll lists 100 spells');
+    eq(#M.WIZARDOLL.spots, 3, 'the Wizardoll has three spots');
+    for _, e in ipairs(M.WIZARDOLL.stock) do
+        eq(M.WIZARDOLL.tiers[e[2]] ~= nil and e[2] >= 1 and e[2] <= 3, true, e[1] .. ' has a tier of 1-3');
+        eq(e[3] > 0, true, e[1] .. ' has a price');
+    end
 end
 
 -- The generated file -------------------------------------------------------------
@@ -770,6 +864,90 @@ eq(tagged["San d'Oria"] ~= nil and tagged.Bastok ~= nil and tagged.Windurst ~= n
    'a post\'s gear says which nation\'s it is');
 eq(find(111, 'Outpost guard').stock, find(243, 'Morlepiche').stock, 'the posts and Jeuno guards share one stock table');
 
+-- The Wizardoll: three of them, each on a spot of its own, teaching the same hundred spells.
+do
+    local function stockof(v, name)
+        for id, it in pairs(V.items) do
+            if (it[1] == name) then
+                for _, e in ipairs(v.stock) do
+                    if (e[1] == id) then
+                        return e;
+                    end
+                end
+            end
+        end
+    end
+    local wizn = 0;
+    for _, z in pairs(V.zones) do
+        for _, v in ipairs(z.vendors) do
+            if (v.name == 'Wizardoll') then
+                wizn = wizn + 1;
+            end
+        end
+    end
+    eq(wizn, 3, 'three Wizardolls and no more');
+    for _, sp in ipairs(M.WIZARDOLL.spots) do
+        local v = assert(find(sp.zid, 'Wizardoll'), 'a Wizardoll in zone ' .. sp.zid);
+        eq(v.shop, 'wizardoll', 'zone ' .. sp.zid .. ': the Wizardoll\'s shop');
+        eq(v.kind, 'magic', 'zone ' .. sp.zid .. ': a magic vendor');
+        eq(v.map ~= nil and v.xy ~= nil, true, 'zone ' .. sp.zid .. ': the Wizardoll is on a map');
+        eq(v.pos, sp.pos, 'zone ' .. sp.zid .. ': the Wizardoll\'s grid square');
+        -- Where /pos puts each one in game.
+        local seen = ({ [230] = { -84.30, -52.84 }, [235] = { -341.63, -172.87 }, [241] = { 87.35, -44.94 } })[sp.zid];
+        eq(seen ~= nil and sp.x == seen[1] and sp.y == seen[2], true,
+           'zone ' .. sp.zid .. ': the Wizardoll\'s spot is the one /pos gave in game');
+        eq(#v.stock, 100, 'zone ' .. sp.zid .. ': a hundred spells');
+        for _, c in ipairs({ { 'Cure', 10, 'Memorandoll' }, { 'Hunters Prelude', 400, 'Rank 3' },
+                             { 'Dispel', 9700, 'Rank 3' }, { 'Protect III', 4800, 'Rank 4' },
+                             { 'Monomi Ichi', 1400, 'Rank 3' } }) do
+            local e = stockof(v, c[1]);
+            eq(e ~= nil and e[2] .. ' ' .. e.need, c[2] .. ' ' .. c[3], 'zone ' .. sp.zid .. ': ' .. c[1]);
+        end
+        local nation = nil;
+        for _, v2 in ipairs(V.zones[sp.zid].vendors) do
+            if (v2.shop == 'sparks') then
+                nation = v2;
+            end
+        end
+        eq(nation ~= nil and (nation.xy[1] ~= v.xy[1] or nation.xy[2] ~= v.xy[2]), true,
+           'zone ' .. sp.zid .. ': the Wizardoll is not on the sparks NPC\'s spot');
+    end
+end
+-- Only what CatsEye has: no vendor for content it hasn't confirmed, nothing above the level cap.
+for _, n in ipairs({ 'Theraisie', 'Falgima', 'Tya Padolih', 'Kindlix', 'Pyropox', 'Antonia', 'Ezura-Romazura' }) do
+    local seen = false;
+    for _, z in pairs(V.zones) do
+        for _, v in ipairs(z.vendors) do
+            if (v.name == n) then
+                seen = true;
+            end
+        end
+    end
+    eq(seen, false, n .. ' is not in the data');
+end
+for _, zid in ipairs({ 232, 236, 240 }) do
+    eq(find(zid, 'Curio Vendor Moogle') ~= nil, true, 'the Curio Vendor Moogle is in zone ' .. zid);
+end
+local function itemid(name)
+    for id, it in pairs(V.items) do
+        if (it[1] == name) then
+            return id;
+        end
+    end
+end
+for _, z in pairs(V.zones) do
+    for _, v in ipairs(z.vendors) do
+        eq(sells(v, 5106), false, v.name .. ' does not sell Inundation');
+        eq(sells(v, 28546), false, v.name .. ' does not sell the level 99 Capacity Ring');
+    end
+end
+local solby = assert(find(252, 'Solby-Maholby'), 'Solby-Maholby is in the data');
+eq(sells(solby, assert(itemid('Katon San'))), true, 'Solby-Maholby sells Katon San');
+local aisha = itemid('Aisha Ichi');
+eq(aisha == nil or not sells(solby, aisha), true, 'Solby-Maholby does not sell Aisha Ichi');
+for zid, z in pairs(V.zones) do
+    eq(#z.vendors > 0, true, 'zone ' .. zid .. ' has a vendor');
+end
 local nv, nitems = 0, 0;
 for zid, z in pairs(V.zones) do
     eq(type(z.name), 'string', 'zone ' .. zid .. ' has a name');

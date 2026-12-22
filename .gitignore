@@ -47,3 +47,6 @@ __pycache__/
 # tools/upscale: the review page build and its Python environment
 tools/upscale/build/
 tools/upscale/.venv/
+
+# Claude Code: worktrees and local settings
+.claude/

@@ -1,6 +1,6 @@
 --[[
-* UberMap - every shop NPC in the game, where it stands on the game's own zone
-* map, and what it sells, from the server's data and with no game running.
+* UberMap - every shop NPC CatsEye has, where it stands on the game's own zone
+* map, and what it sells there, from the server's data and with no game running.
 *
 * Run from the addon's folder, with any Lua 5.1+ (LuaJIT included):
 *     luajit tools/vendors.lua [--dry] [--server dir] [--dll file]
@@ -24,9 +24,13 @@
 *   sql/npc_list.sql         where each NPC stands.  A name can stand in several
 *                            zones, so a script takes only the rows of its own
 *                            zone's folder; a row hidden (status) or at 0, 0, 0
-*                            is not a spot an NPC is at.
+*                            is not a spot an NPC is at.  Its content tags,
+*                            with M.CONTENT, say which NPCs CatsEye has.
 *   scripts/enum/item.lua    the item names the stock tables use, as ids.
 *   sql/item_basic.sql       the items' names and auction house categories.
+*   sql/item_equipment.sql   the level gear is worn from, and
+*   sql/spell_list.sql       the levels each job learns a spell at: what is
+*                            above CatsEye's level cap is left out of a stock.
 *   scripts/enum/zone.lua    the zone folder names and ids.
 *
 * A spot goes onto the game's own map with place.lua's code: the game's map
@@ -58,16 +62,108 @@ M.FIXES = {
 };
 
 --[[
-* Zones the CatsEye server doesn't have, by id: their vendors are left out.
-* Seekers of Adoulin is not among its expansions (bg-wiki's CatsEyeXI page:
-* RotZ, CoP, ToAU, WotG, part of RoV; ACP, MKE and ASA to come), so neither
-* are Adoulin and the Mog Garden.  The server's own content tags can't decide
-* this: they mark Rolandienne, Isakoth and the Curio Vendor Moogles 'SOA' too,
-* and CatsEye has those.
+* Only what CatsEye has released, as bg-wiki's CatsEyeXI pages confirm it, is
+* listed: the server data is LandSandBoat's, which has the whole game.
+*
+* The content tags (sql/npc_list.sql's content_tag) an NPC may carry and be
+* listed.  Untagged rows are the base game and Rise of the Zilart; CoP, ToAU
+* and WotG CatsEye has whole.  Abyssea, Seekers of Adoulin and Rhapsodies are
+* there only in part (Vision of Abyssea's three zones; the Geomancer and Rune
+* Fencer jobs; RoV's story to 2-30) and a tag can't say which part, so an NPC
+* tagged with one of those, or with ACP, MKE or ASA (still to come), is left
+* out unless M.CONFIRMED names it.
+--]]
+M.CONTENT = { COP = true, TOAU = true, WOTG = true };
+
+-- NPCs tagged with content CatsEye has only part of, which its wiki shows it
+-- has, by the server's spelling of the name, and where the wiki says.
+M.CONFIRMED = {
+    Rolandienne         = "a sparks NPC, Southern San d'Oria (G-10)",
+    Isakoth             = 'a sparks NPC, Bastok Markets (E-11)',
+    Curio_Vendor_Moogle = "by the Mog House of each nation's port",
+};
+
+--[[
+* Zones CatsEye doesn't have, by id: their vendors are left out.  The wiki
+* lists neither among what CatsEye has, and the Mog Garden's rows are untagged,
+* so M.CONTENT alone wouldn't keep its vendor out.
 --]]
 M.ABSENT = {
     [256] = 'Western Adoulin',
     [280] = 'Mog Garden',
+};
+
+-- CatsEye's level cap.  Gear worn from above it, and the scroll of a spell no
+-- job learns at or below it, are left out of a stock: they are of the content
+-- that raised the cap (the wiki: "All retail abilities up to 75").
+M.LEVEL_CAP = 75;
+
+-- Items left out of every stock that the rules above can't tell, by id, and why.
+M.NOT_SOLD = {
+    [5106] = 'Inundation: the wiki says it "is not currently learnable"',
+};
+
+--[[
+* The Wizardoll: CatsEye's own NPC, which the server data doesn't have, from
+* bg-wiki's CatsEyeXI NPCs page.  It teaches spells for sparks of eminence and
+* stands about 2 yalms from each nation's sparks NPC.  The wiki gives only its
+* grid square, so each spot here is the one /pos gives in game: its first two
+* numbers, x and y (Z: is the height).  'pos' is the wiki's square, and the run
+* reports a spot that falls outside it.
+*
+* Its stock is the page's, in the page's order: { spell, tier, sparks }, the
+* spell named as its scroll is in item_basic, less 'scroll_of_'.  It teaches a
+* spell outright rather than selling the scroll, but the scroll's item is what
+* the search box and the panel know a spell by.  'tiers' is what each tier
+* needs.  Its Eminence armor (ACE only: 15,000 sparks, a used Sky Orb and an
+* augmented Solid Mail, Doublet +1 or Linen Robe +1) is CatsEye's own items,
+* which item_basic doesn't have, so the panel only notes it.
+--]]
+M.WIZARDOLL = {
+    name  = 'Wizardoll',
+    tiers = { 'Memorandoll', 'Rank 3', 'Rank 4' },
+    spots = {
+        { zid = 230, x =  -84.30, y =  -52.84, pos = '(G-10)' },  -- by Rolandienne
+        { zid = 235, x = -341.63, y = -172.87, pos = '(E-11)' },  -- by Isakoth
+        { zid = 241, x =   87.35, y =  -44.94, pos = '(J-10)' },  -- by Fhelm Jobeizat
+    },
+    stock = {
+        -- White magic.
+        { 'cure', 1, 10 }, { 'cure_ii', 1, 90 }, { 'cure_iii', 2, 500 }, { 'cure_iv', 3, 3500 },
+        { 'curaga', 1, 210 }, { 'curaga_ii', 2, 1500 }, { 'curaga_iii', 3, 3000 },
+        { 'regen', 1, 600 }, { 'regen_ii', 3, 1100 }, { 'raise', 2, 800 },
+        { 'poisona', 1, 30 }, { 'paralyna', 1, 50 }, { 'blindna', 1, 150 }, { 'silena', 1, 350 },
+        { 'cursna', 2, 1300 }, { 'stona', 3, 2800 },
+        { 'protect', 1, 30 }, { 'protect_ii', 2, 1000 }, { 'protect_iii', 3, 4800 }, { 'protectra_ii', 2, 1000 },
+        { 'shell', 1, 240 }, { 'shell_ii', 2, 2500 }, { 'shellra_ii', 3, 2200 },
+        { 'aquaveil', 1, 60 }, { 'blink', 1, 320 }, { 'stoneskin', 2, 1100 }, { 'haste', 3, 2800 },
+        { 'sneak', 1, 400 }, { 'invisible', 2, 800 },
+        { 'enthunder', 1, 210 }, { 'enstone', 1, 280 }, { 'enaero', 1, 350 },
+        { 'enblizzard', 2, 500 }, { 'enfire', 2, 700 }, { 'enwater', 2, 1000 },
+        { 'dia', 1, 10 }, { 'dia_ii', 2, 1500 }, { 'banish', 1, 20 }, { 'banish_ii', 2, 1300 },
+        { 'slow', 1, 130 }, { 'flash', 3, 4200 }, { 'repose', 3, 4500 },
+        -- Black magic.
+        { 'stone', 1, 10 }, { 'stone_ii', 2, 900 }, { 'water', 1, 20 }, { 'water_ii', 2, 1300 },
+        { 'aero', 1, 50 }, { 'aero_ii', 2, 1800 }, { 'fire', 1, 130 }, { 'fire_ii', 3, 2500 },
+        { 'blizzard', 1, 240 }, { 'blizzard_ii', 3, 3400 }, { 'thunder', 1, 500 }, { 'thunder_ii', 3, 4300 },
+        { 'poison', 1, 10 }, { 'poison_ii', 3, 3500 }, { 'blind', 1, 20 }, { 'bio', 1, 50 }, { 'bio_ii', 2, 1900 },
+        { 'dispel', 2, 9700 }, { 'distract', 2, 3700 }, { 'stun', 3, 4000 },
+        { 'sleep', 1, 350 }, { 'sleep_ii', 3, 2800 }, { 'sleepga', 2, 1500 },
+        { 'shock', 1, 210 }, { 'rasp', 1, 280 }, { 'choke', 1, 350 },
+        { 'frost', 2, 570 }, { 'burn', 2, 700 }, { 'drown', 2, 1000 },
+        { 'absorb-tp', 3, 4000 }, { 'shock_spikes', 2, 1200 },
+        -- Songs.
+        { 'knights_minne', 1, 5 }, { 'knights_minne_ii', 2, 140 }, { 'knights_minne_iii', 3, 790 },
+        { 'valor_minuet', 1, 5 }, { 'valor_minuet_ii', 2, 170 }, { 'valor_minuet_iii', 3, 850 },
+        { 'armys_paeon', 1, 10 }, { 'armys_paeon_ii', 1, 50 }, { 'armys_paeon_iii', 2, 500 }, { 'armys_paeon_iv', 3, 910 },
+        { 'foe_requiem', 1, 10 }, { 'foe_requiem_ii', 1, 70 }, { 'foe_requiem_iii', 3, 600 }, { 'foe_requiem_iv', 3, 1100 },
+        { 'sword_madrigal', 1, 30 }, { 'sheepfoe_mambo', 1, 40 }, { 'advancing_march', 2, 320 },
+        { 'hunters_prelude', 2, 400 }, { 'raptor_mazurka', 3, 660 }, { 'battlefield_elegy', 3, 670 },
+        -- Ninjutsu, each with 99 of its tool.
+        { 'katon_ichi', 1, 300 }, { 'suiton_ichi', 1, 300 }, { 'raiton_ichi', 1, 300 },
+        { 'doton_ichi', 1, 300 }, { 'huton_ichi', 1, 300 }, { 'hyoton_ichi', 1, 300 },
+        { 'monomi_ichi', 2, 1400 },
+    },
 };
 
 -- The categories a vendor falls in, in the order a tie is broken, and the
@@ -485,20 +581,22 @@ end
 
 --[[
 * The rows of sql/npc_list.sql whose name is in the set 'names' (the server's
-* spelling): { name, display, zid, x, y, z, status } each.  An NPC's id holds
-* its zone (0x01000000 + zone * 4096 + its index); the file's order is x, the
-* height, then the plane's other axis, so on the map plane it is (x, z).
+* spelling): { name, display, zid, x, y, z, status, tag } each, 'tag' the
+* content tag ('SOA'), nil for none.  An NPC's id holds its zone (0x01000000 +
+* zone * 4096 + its index); the file's order is x, the height, then the plane's
+* other axis, so on the map plane it is (x, z).
 --]]
 function M.parse_npc_list(text, names)
     local out = { };
     local pat = "VALUES %((%d+),'(.-)','(.-)',%-?[%d.]+,(%-?[%d.e%-]+),(%-?[%d.e%-]+),(%-?[%d.e%-]+),"
-              .. "%d+,%d+,%d+,%d+,%d+,%d+,(%d+),";
-    for id, name, display, x, y, z, status in text:gmatch(pat) do
+              .. "%d+,%d+,%d+,%d+,%d+,%d+,(%d+),%d+,0x%x*,%d+,([^,]+),";
+    for id, name, display, x, y, z, status, tag in text:gmatch(pat) do
         name = unescape(name);
         if (names[name]) then
             table.insert(out, { name = name, display = unescape(display),
                                 zid = math.floor((tonumber(id) - 0x1000000) / 4096),
-                                x = tonumber(x), y = tonumber(y), z = tonumber(z), status = tonumber(status) });
+                                x = tonumber(x), y = tonumber(y), z = tonumber(z), status = tonumber(status),
+                                tag = tag:match("^'(.*)'$") });
         end
     end
     return out;
@@ -507,6 +605,83 @@ end
 -- Whether a row of the above is somewhere an NPC stands: not hidden, not at 0, 0, 0.
 function M.standing(row)
     return row.status == 0 and not (row.x == 0 and row.y == 0 and row.z == 0);
+end
+
+-- Whether CatsEye has an NPC of content tag 'tag' (nil for none) and server name 'name'.
+function M.on_catseye(tag, name)
+    return tag == nil or M.CONTENT[tag] == true or M.CONFIRMED[name] ~= nil;
+end
+
+-- sql/item_equipment.sql as { [id] = the level the gear is worn from }.
+function M.parse_gear_levels(text)
+    local out = { };
+    for id, lv in text:gmatch("INSERT INTO `item_equipment` VALUES %((%d+),'.-',(%d+),") do
+        out[tonumber(id)] = tonumber(lv);
+    end
+    return out;
+end
+
+--[[
+* sql/spell_list.sql as { [name] = the lowest level a job learns it at }, false
+* for a spell no job learns.  'jobs' is a byte a job, WAR's first.
+--]]
+function M.parse_spell_levels(text)
+    local out = { };
+    for name, hex in text:gmatch("INSERT INTO `spell_list` VALUES %(%d+,'(.-)',0x(%x+),") do
+        local lo = false;
+        for b in hex:gmatch('%x%x') do
+            local n = tonumber(b, 16);
+            if (n > 0 and (lo == false or n < lo)) then
+                lo = n;
+            end
+        end
+        out[name] = lo;
+    end
+    return out;
+end
+
+--[[
+* Whether CatsEye sells item 'id' (parse_items' entry 'it'): not one of
+* M.NOT_SOLD, not gear worn from above M.LEVEL_CAP, not the scroll of a spell
+* no job learns at or below it.  'gear' and 'spells' are parse_gear_levels' and
+* parse_spell_levels' tables.  A scroll the spell list has no row for (Instant
+* Warp, which is used as an item) is sold.
+--]]
+function M.sold(id, it, gear, spells)
+    if (M.NOT_SOLD[id] ~= nil or (gear[id] or 0) > M.LEVEL_CAP) then
+        return false;
+    end
+    local lv = spells[it.name:match('^scroll_of_(.+)$') or ''];
+    return lv == nil or (lv ~= false and lv <= M.LEVEL_CAP);
+end
+
+-- parse_items' items by name: { [name] = id }, the lowest id where two share one.
+function M.item_ids(items)
+    local out = { };
+    for id, it in pairs(items) do
+        if (out[it.name] == nil or id < out[it.name]) then
+            out[it.name] = id;
+        end
+    end
+    return out;
+end
+
+--[[
+* M.WIZARDOLL's stock as stock entries, { scroll's item id, sparks, need = what
+* its tier needs }, in its order, and the spells 'ids' (item_ids') has no
+* scroll for.
+--]]
+function M.wizardoll_stock(ids)
+    local stock, unknown = { }, { };
+    for _, e in ipairs(M.WIZARDOLL.stock) do
+        local id = ids['scroll_of_' .. e[1]];
+        if (id == nil) then
+            table.insert(unknown, e[1]);
+        else
+            table.insert(stock, { id, e[3], need = M.WIZARDOLL.tiers[e[2]] });
+        end
+    end
+    return stock, unknown;
 end
 
 -- sql/guild_shops.sql as { [guildid] = { { id, lowest price, highest price }, ... } },
@@ -993,6 +1168,9 @@ local function stock_lines(stock, indent, tag)
         if (e.resale) then
             table.insert(f, 'resale = true');
         end
+        if (e.need) then
+            table.insert(f, ('need = %q'):format(e.need));
+        end
         if (e.rank) then
             table.insert(f, 'rank = ' .. num(e.rank));
         end
@@ -1063,14 +1241,16 @@ function M.render(items, zones)
     local o = { };
     table.insert(o, [==[
 --[[
-* UberMap - every shop NPC in the game, where it stands on the zone map, and
-* what it sells.
+* UberMap - every shop NPC CatsEye has, where it stands on the zone map, and
+* what it sells there.
 *
 * Generated by tools/vendors.lua from the server's data (the NPC scripts under
 * scripts/zones, scripts/globals/shop.lua, sparkshop.lua and conquest.lua,
-* sql/guild_shops.sql, sql/npc_list.sql, sql/item_basic.sql) and the game's map
-* table: do not edit by hand.  Put a correction in FIXES in the tool, and run,
-* from the addon's folder:
+* sql/guild_shops.sql, sql/npc_list.sql, sql/item_basic.sql,
+* sql/item_equipment.sql, sql/spell_list.sql) and the game's map table, keeping
+* only what CatsEye has released (the tool's CONTENT, CONFIRMED, ABSENT,
+* LEVEL_CAP and NOT_SOLD): do not edit by hand.  Put a correction in FIXES in
+* the tool, and run, from the addon's folder:
 *     luajit tools/vendors.lua --server <the server's folder>
 *
 * A vendor's 'map' is the game's map number of its zone (the sheet's, where the
@@ -1081,15 +1261,17 @@ function M.render(items, zones)
 * as the guild's stock falls and rises, and resale = true marks an item the guild
 * never restocks on its own, which is on sale only after players have sold it
 * some.  'hours' = { opens, closes, closed on this day }.  A vendor whose shop is
-* 'sparks' prices its stock in sparks of eminence, not gil.  One whose shop is
-* 'conquest', a conquest guard, prices it in conquest points: 'rank' on an
-* entry is the rank in the nation's army a buyer needs, 'place' the place in
-* conquest the nation must hold (1: first; 2: first or second), and 'nation'
-* the guard's, its prices being its citizens' (none on a Jeuno guard, who sells
-* each buyer their own nation's gear).  A vendor selling more than one nation's
-* gear, a post out in a region or a Jeuno guard, gives the nation on each
-* entry of it.  A stock two or more vendors have is written once, in STOCKS,
-* and named there by number.
+* 'sparks' or 'wizardoll' prices its stock in sparks of eminence, not gil, and
+* 'need' on an entry is what else buying it takes.  The Wizardoll, which the
+* server data doesn't have, is the tool's WIZARDOLL table, from bg-wiki.  One
+* whose shop is 'conquest', a conquest guard, prices it in conquest points:
+* 'rank' on an entry is the rank in the nation's army a buyer needs, 'place'
+* the place in conquest the nation must hold (1: first; 2: first or second),
+* and 'nation' the guard's, its prices being its citizens' (none on a Jeuno
+* guard, who sells each buyer their own nation's gear).  A vendor selling more
+* than one nation's gear, a post out in a region or a Jeuno guard, gives the
+* nation on each entry of it.  A stock two or more vendors have is written
+* once, in STOCKS, and named there by number.
 --]]]==]);
     if (#order > 0) then
         table.insert(o, '\n-- The stocks two or more vendors have, each written once.\nlocal STOCKS = {');
@@ -1324,30 +1506,49 @@ local function main(argv)
 
     local out_zones, used = { }, { };
     local nvend, nplaced, notfound, hidden, unplaced, ambiguous, fixed = 0, 0, { }, { }, { }, { }, 0;
+    local unconfirmed, unsold, emptied = { }, { }, { };
     for _, s in ipairs(scripts) do
         local key  = s.zid .. '|' .. s.name;
         local mine = by_key[key] or { };
-        local live = { };
+        local live, standing = { }, 0;
         for _, r in ipairs(mine) do
             if (M.standing(r)) then
-                table.insert(live, r);
+                standing = standing + 1;
+                if (M.on_catseye(r.tag, s.name)) then
+                    table.insert(live, r);
+                else
+                    table.insert(unconfirmed, ('%s/%s: %s'):format(s.zone, s.name, r.tag));
+                end
             end
         end
         if (#mine == 0) then
             table.insert(notfound, ('%s/%s'):format(s.zone, s.name));
-        elseif (#live == 0) then
+        elseif (standing == 0) then
             table.insert(hidden, ('%s/%s'):format(s.zone, s.name));
         end
-        local stock = s.shop.stock;
-        for _, e in ipairs(stock) do
-            used[e[1]] = true;
-        end
         s.live = live;
-        s.stock = stock;
+        s.stock = s.shop.stock;
+        if (#live > 0) then
+            for _, e in ipairs(s.stock) do
+                used[e[1]] = true;
+            end
+        end
+    end
+
+    -- The Wizardoll's stock, from the wiki, by the names of the scrolls.
+    local item_text = server('sql/item_basic.sql');
+    local wiz, wiz_unknown = M.wizardoll_stock(M.item_ids(M.parse_items(item_text)));
+    for _, u in ipairs(wiz_unknown) do
+        table.insert(bad_items, 'M.WIZARDOLL: no item scroll_of_' .. u);
+    end
+    for _, e in ipairs(wiz) do
+        used[e[1]] = true;
     end
 
     -- The items, once the ids in use are known.
-    local items = M.parse_items(server('sql/item_basic.sql'), used);
+    local items  = M.parse_items(item_text, used);
+    local gear   = M.parse_gear_levels(server('sql/item_equipment.sql'));
+    local spells = M.parse_spell_levels(server('sql/spell_list.sql'));
     local missing = { };
     for id in pairs(used) do
         if (items[id] == nil) then
@@ -1356,22 +1557,60 @@ local function main(argv)
     end
     table.sort(missing);
     local out_items = { };
-    for id, it in pairs(items) do
-        out_items[id] = { M.short_name(it.sortname), M.log_name(it.name), it.ah };
+
+    -- Puts vendor 'v' of zone 'zid' at x, y on the game's map ('force' a map
+    -- number, from M.FIXES), and files it under its zone, named 'zone_name' if
+    -- the zone is new.  'label' names it in the report.  The spot it got, or nil.
+    local function place(v, zid, zone_name, x, y, label, force)
+        local zone = maps.zones[zid];
+        local at, why;
+        if (zone == nil) then
+            why = 'the game has no map of this zone';
+        else
+            at, why = M.locate(P.on_map, zone, x, y, sheet_maps[zid], force);
+        end
+        if (at == nil) then
+            table.insert(unplaced, ('%s: %s'):format(label, why));
+        else
+            v.map, v.pos, v.xy = at.map, at.grid, { at.u, at.v };
+            nplaced = nplaced + 1;
+            if (at.ambiguous) then
+                table.insert(ambiguous, ('%s: map %d %s'):format(label, at.map, at.grid));
+            end
+        end
+        local z = out_zones[zid];
+        if (z == nil) then
+            z = { name = zone_name, vendors = { } };
+            out_zones[zid] = z;
+        end
+        table.insert(z.vendors, v);
+        nvend = nvend + 1;
+        for _, e in ipairs(v.stock) do
+            local it = items[e[1]];
+            out_items[e[1]] = { M.short_name(it.sortname), M.log_name(it.name), it.ah };
+        end
+        return at;
     end
 
     for _, s in ipairs(scripts) do
-        local z = out_zones[s.zid];
-        if (z == nil) then
-            z = { name = M.zone_name(labels[s.zid] or { }, s.zone), vendors = { } };
-            out_zones[s.zid] = z;
-        end
-        -- An item the item table has no row for has no name to search by.
-        local kept = { };
+        -- An item the item table has no row for has no name to search by, and
+        -- what CatsEye doesn't sell is left out.
+        local kept, gone = { }, { };
         for _, e in ipairs(s.stock) do
-            if (items[e[1]] ~= nil) then
+            local it = items[e[1]];
+            if (it ~= nil and M.sold(e[1], it, gear, spells)) then
                 table.insert(kept, e);
+            elseif (it ~= nil) then
+                table.insert(gone, M.short_name(it.sortname));
             end
+        end
+        if (#s.live > 0 and #gone > 0) then
+            table.insert(unsold, ('%s/%s: %d of %d (%s%s)'):format(s.zone, s.name, #gone, #s.stock,
+                         table.concat(gone, ', ', 1, math.min(#gone, 6)), #gone > 6 and ', ...' or ''));
+        end
+        if (#s.live > 0 and #kept == 0) then
+            table.insert(emptied, ('%s/%s'):format(s.zone, s.name));
+            s.live = { };
         end
         s.stock = kept;
         local kind = M.kind(s.stock, items);
@@ -1385,25 +1624,24 @@ local function main(argv)
                 v.x, v.y = x, y;
                 fixed = fixed + 1;
             end
-            local label = ('%s (%s)'):format(r.display, s.zone);
-            local zone = maps.zones[s.zid];
-            local at, why;
-            if (zone == nil) then
-                why = 'the game has no map of this zone';
-            else
-                at, why = M.locate(P.on_map, zone, x, y, sheet_maps[s.zid], fix and fix.map);
+            place(v, s.zid, M.zone_name(labels[s.zid] or { }, s.zone), x, y,
+                  ('%s (%s)'):format(r.display, s.zone), fix and fix.map);
+        end
+    end
+
+    -- The Wizardoll, which the server data doesn't have.
+    local wiz_off = { };
+    if (#wiz > 0) then
+        local kind = M.kind(wiz, items);
+        for _, sp in ipairs(M.WIZARDOLL.spots) do
+            local v = { name = M.WIZARDOLL.name, kind = kind, shop = 'wizardoll', stock = wiz, x = sp.x, y = sp.y };
+            local zname = (out_zones[sp.zid] ~= nil) and out_zones[sp.zid].name
+                          or M.zone_name(labels[sp.zid] or { }, tostring(sp.zid));
+            local label = ('%s (%s)'):format(v.name, zname);
+            local at = place(v, sp.zid, zname, sp.x, sp.y, label, nil);
+            if (at ~= nil and at.grid ~= sp.pos) then
+                table.insert(wiz_off, ('%s: at %s, where the wiki has %s'):format(label, at.grid, sp.pos));
             end
-            if (at == nil) then
-                table.insert(unplaced, ('%s: %s'):format(label, why));
-            else
-                v.map, v.pos, v.xy = at.map, at.grid, { at.u, at.v };
-                nplaced = nplaced + 1;
-                if (at.ambiguous) then
-                    table.insert(ambiguous, ('%s: map %d %s'):format(label, at.map, at.grid));
-                end
-            end
-            table.insert(z.vendors, v);
-            nvend = nvend + 1;
         end
     end
 
@@ -1427,6 +1665,9 @@ local function main(argv)
         end
     end
     list('shop scripts in zones CatsEye does not have (M.ABSENT), left out:', absent);
+    list('NPCs of content CatsEye has not confirmed (M.CONTENT, M.CONFIRMED), left out:', unconfirmed);
+    list('vendors left with nothing CatsEye sells, left out:', emptied);
+    list(('stock CatsEye does not sell (above level %d, M.NOT_SOLD), left out:'):format(M.LEVEL_CAP), unsold);
     list('shop scripts it could not parse:', unparsed);
     list(('conquest guards out in the regions, %d joined into %d posts:'):format(#field - #lost, #posts),
          post_report);
@@ -1435,6 +1676,7 @@ local function main(argv)
     list('zone folders with no id in zone.lua:', unresolved);
     list('NPCs not in npc_list for their zone:', notfound);
     list('NPCs only hidden or at 0, 0, 0 in npc_list:', hidden);
+    list('Wizardoll spots outside the wiki\'s grid square (M.WIZARDOLL):', wiz_off);
     list('unplaced vendors (kept, with no map):', unplaced);
     list('ambiguous vendors (on several maps, the middlest taken):', ambiguous);
     list('stock items the item enum has no name for:', bad_items);
