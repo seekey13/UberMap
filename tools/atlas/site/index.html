@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vana'diel zone atlas</title>
+<meta name="claude:search" content="An interactive atlas of Final Fantasy XI's zone maps as CatsEyeXI uses them: the present, the past and other realms, each map cropped to its walls and laid where it belongs on the painted map of Vana'diel, its shores matched to the world map's coast. Click a map to turn to it and see it whole, click a zone line, ship, airship or Cavernous Maw to follow it to the map it leads to, or search for a zone by name. Scales come from the game's own map data and zone meshes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="map" aria-label="Atlas of zone maps"></canvas>
+  <div id="tip" role="tooltip" hidden></div>
+  <div id="loading" role="status">Loading atlas</div>
+  <p id="message" role="alert" hidden></p>
+  <button id="compass" type="button" aria-label="Compass: turn back to north up" title="Turn north up">
+    <svg viewBox="-28 -28 56 56" width="56" height="56" aria-hidden="true">
+      <circle r="26" class="c-ring"/>
+      <g id="compass-rose">
+        <path d="M0 -22 L7 4 L0 0 L-7 4 Z" class="c-north"/>
+        <path d="M0 22 L5 6 L0 8 L-5 6 Z" class="c-south"/>
+        <text y="-9" x="0" text-anchor="middle" class="c-n">N</text>
+      </g>
+    </svg>
+  </button>
+</main>
+<aside id="panel" aria-label="Atlas panel">
+  <button id="panel-toggle" type="button" aria-expanded="true" aria-controls="panel-body">Collapse panel</button>
+  <div id="panel-body"></div>
+</aside>
+<script src="app.js"></script>
+</body>
+</html>

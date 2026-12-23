@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vana'diel coast alignment</title>
+<meta name="claude:search" content="A world map of Vana'diel with the game's coastal zone maps laid over it. Drag and turn each zone map, its size locked to the game's zone mesh, and scale the world map under them, lining up its zone-line links with its neighbours and its painted coastline with the world map's. Where they disagree the world map is wrong; the page saves each placement and downloads a markup image of the corrected coasts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="map" aria-label="World map with zone maps laid over it"></canvas>
+  <div id="bar">
+    <button id="fit" class="btn" type="button">Fit</button>
+    <button id="undo" class="btn" type="button" disabled>Undo</button>
+    <button id="redo" class="btn" type="button" disabled>Redo</button>
+  </div>
+  <div id="loading" role="status">Loading maps</div>
+</main>
+<aside id="panel" aria-label="Coast alignment panel">
+  <div id="panel-body">
+    <h1>Coast alignment</h1>
+    <p>Place each zone map where it belongs: line up its zone-line links with its neighbours, then its coast. Where its coast and the world map disagree, the world map is wrong, and the markup image records it.</p>
+    <p class="meta">Drag a map to move it and the round handle to turn it. Each map's size is fixed by the game's zone mesh; to fit them, scale the world map under them (World map size, or the [ and ] keys).</p>
+    <p id="status" class="meta" role="status">Connecting to saved placements&hellip;</p>
+
+    <section id="sel" hidden>
+      <h2 id="sel-name"></h2>
+      <p id="sel-sub" class="meta"></p>
+      <div class="grid">
+        <label>x<input id="f-x" type="number" step="1" inputmode="decimal"></label>
+        <label>y<input id="f-y" type="number" step="1" inputmode="decimal"></label>
+        <label>turn (degrees)<input id="f-deg" type="number" step="0.1" inputmode="decimal"></label>
+      </div>
+      <p id="sel-scale" class="meta"></p>
+      <label class="toggle" id="link-row"><input id="f-link" type="checkbox"> Moves with the zone's other maps</label>
+      <label class="toggle"><input id="f-done" type="checkbox"> Aligned</label>
+      <label class="lbl" for="f-note">What's off, or where it belongs</label>
+      <textarea id="f-note" rows="3" placeholder="What's wrong with the world map here, or where this map belongs"></textarea>
+      <button id="reset" class="btn" type="button">Reset to start</button>
+    </section>
+
+    <h2>World map size</h2>
+    <p class="meta">Grows or shrinks the world map under a land's maps, about the middle of the view. The maps keep their size and their places against each other. Shift-click for bigger steps.</p>
+    <div id="lands"></div>
+
+    <label class="lbl" for="opacity">Map opacity</label>
+    <input id="opacity" type="range" min="0.1" max="1" step="0.05" value="0.6">
+    <label class="toggle"><input id="show-coast" type="checkbox" checked> Show coast lines</label>
+    <label class="toggle"><input id="show-links" type="checkbox" checked> Show zone-line links</label>
+    <label class="toggle"><input id="show-towns" type="checkbox" checked> Show towns</label>
+    <button id="copy" class="btn" type="button">Copy placements</button>
+
+    <h2>Markup image</h2>
+    <p class="meta">The world map with each field map's land tinted green and its coast in magenta (dashed until marked Aligned).</p>
+    <button id="markup" class="btn" type="button" hidden>Download markup image</button>
+    <p id="markup-note" class="meta" hidden>Downloads aren't available in this view</p>
+
+
+    <h2 class="lbl-h">Maps</h2>
+    <input id="search" type="search" placeholder="Search maps" aria-label="Search maps" autocomplete="off">
+    <div id="list"></div>
+  </div>
+</aside>
+<div id="dialog" hidden>
+  <div class="box" role="dialog" aria-label="Placements">
+    <p>Copy this text:</p>
+    <textarea id="dlg-text" readonly rows="12"></textarea>
+    <button id="dlg-close" class="btn" type="button">Close</button>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
