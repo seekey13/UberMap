@@ -170,4 +170,248 @@ function M.fade(t, span)
     return M.clamp((t - (1 - span)) / span, 0, 1);
 end
 
+--[[
+* Travel routes.
+*
+* A route is a Bezier curve between two markers, or a smooth curve through
+* points (M.through).  Its middle points are given against the straight line
+* joining the two (see lib/routes.lua), so it keeps its shape whichever pair of
+* markers it is drawn between and wherever they are moved.  The work is done
+* in screen pixels: a Bezier curve's points can be
+* carried to the screen before it is drawn, and the dashes are a screen size,
+* the same at every zoom the way the labels are.
+--]]
+
+--[[
+* The curve's points, ends included, for a route from (ax, ay) to (bx, by).
+* Each bend is { u, v }: u is how far along the line from a to b, and v how far
+* off it to the left of travel, both as fractions of its length.  No bend is a
+* straight line, one an arc and two an S.  A route's 'via' points are given
+* the same way, for M.through.
+--]]
+function M.route_points(ax, ay, bx, by, bend)
+    local dx, dy = bx - ax, by - ay;
+    local pts = { { ax, ay } };
+    for _, b in ipairs(bend or { }) do
+        -- Left of travel is (dy, -dx): y runs down the screen.
+        table.insert(pts, { ax + b[1] * dx + b[2] * dy, ay + b[1] * dy - b[2] * dx });
+    end
+    table.insert(pts, { bx, by });
+    return pts;
+end
+
+-- The point t (0..1) along a Bezier curve of any degree, by de Casteljau.
+function M.bezier(pts, t)
+    local xs, ys = { }, { };
+    for i, p in ipairs(pts) do
+        xs[i], ys[i] = p[1], p[2];
+    end
+    for k = #pts - 1, 1, -1 do
+        for i = 1, k do
+            xs[i] = xs[i] + (xs[i + 1] - xs[i]) * t;
+            ys[i] = ys[i] + (ys[i + 1] - ys[i]) * t;
+        end
+    end
+    return xs[1], ys[1];
+end
+
+--[[
+* The curve as a polyline of segments no longer than 'step', each point
+* { x, y, s } with s how far along the curve it is.  The points are evenly
+* spaced in t, not along the curve.  A degree d curve moves no faster than d
+* times its longest control edge per unit of t, and no edge is longer than the
+* outline of all of them, so d samples per step of outline is enough wherever
+* the curve runs fastest.
+--]]
+function M.trace(pts, step)
+    local hull = 0;
+    for i = 2, #pts do
+        hull = hull + math.sqrt((pts[i][1] - pts[i - 1][1]) ^ 2
+                              + (pts[i][2] - pts[i - 1][2]) ^ 2);
+    end
+    local n = math.max(1, math.ceil((#pts - 1) * hull / step));
+    local poly = { };
+    local s, px, py = 0, nil, nil;
+    for i = 0, n do
+        local x, y = M.bezier(pts, i / n);
+        if (px ~= nil) then
+            s = s + math.sqrt((x - px) ^ 2 + (y - py) ^ 2);
+        end
+        poly[i + 1] = { x, y, s };
+        px, py = x, y;
+    end
+    return poly;
+end
+
+--[[
+* A smooth curve through every one of 'pts', as the cubic Bezier curves that
+* join each point to the next, each { p, c0, c1, q } as M.bezier takes it.  A
+* centripetal Catmull-Rom spline, which neither loops nor cusps between two
+* points however unevenly they are spaced.  Each end is given a neighbour
+* mirrored through it, so the curve leaves its first point heading for the
+* second.  Like a Bezier curve, each piece stays inside its points' box.
+--]]
+function M.through(pts)
+    local n = #pts;
+    local function at(i)
+        if (i < 1) then
+            return { 2 * pts[1][1] - pts[2][1], 2 * pts[1][2] - pts[2][2] };
+        elseif (i > n) then
+            return { 2 * pts[n][1] - pts[n - 1][1], 2 * pts[n][2] - pts[n - 1][2] };
+        end
+        return pts[i];
+    end
+    -- The root of the distance between two points: what makes it centripetal.
+    local function root(p, q)
+        return math.max(1e-6, math.sqrt(math.sqrt((q[1] - p[1]) ^ 2 + (q[2] - p[2]) ^ 2)));
+    end
+    local segs = { };
+    for i = 1, n - 1 do
+        local p0, p1, p2, p3 = at(i - 1), pts[i], pts[i + 1], at(i + 2);
+        local d1, d2, d3 = root(p0, p1), root(p1, p2), root(p2, p3);
+        local c0, c1 = { }, { };
+        for k = 1, 2 do
+            c0[k] = (d1 * d1 * p2[k] - d2 * d2 * p0[k]
+                     + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1[k]) / (3 * d1 * (d1 + d2));
+            c1[k] = (d3 * d3 * p1[k] - d2 * d2 * p3[k]
+                     + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2[k]) / (3 * d3 * (d3 + d2));
+        end
+        segs[i] = { { p1[1], p1[2] }, c0, c1, { p2[1], p2[2] } };
+    end
+    return segs;
+end
+
+--[[
+* Bezier curves laid end to end, as M.through gives them, as one polyline the
+* way M.trace gives a single curve: s runs on from each curve into the next.
+--]]
+function M.trace_path(segs, step)
+    local poly = { };
+    for _, pts in ipairs(segs) do
+        local part = M.trace(pts, step);
+        local base = (#poly > 0) and poly[#poly][3] or 0;
+        for j = (#poly > 0) and 2 or 1, #part do
+            local p = part[j];
+            poly[#poly + 1] = { p[1], p[2], base + p[3] };
+        end
+    end
+    return poly;
+end
+
+--[[
+* How far along the polyline it clears a marker centred on one of its ends:
+* the start, or the far end when 'at_end' is set.  'r' is the marker's half
+* size, and 'square' says its corners are filled; a round marker is cleared at
+* r from its centre.  The answer is measured from the start either way.  Nil
+* when the polyline never leaves the marker.
+--]]
+function M.leave(poly, r, square, at_end)
+    local n = #poly;
+    local c = at_end and poly[n] or poly[1];
+    local function past(p)
+        local dx, dy = math.abs(p[1] - c[1]), math.abs(p[2] - c[2]);
+        if (square) then
+            return math.max(dx, dy) - r;
+        end
+        return math.sqrt(dx * dx + dy * dy) - r;
+    end
+    local first, last, dir = 1, n, 1;
+    if (at_end) then
+        first, last, dir = n, 1, -1;
+    end
+    local prev = poly[first];
+    if (past(prev) > 0) then
+        return prev[3];
+    end
+    for i = first + dir, last, dir do
+        local p = poly[i];
+        local d = past(p);
+        if (d > 0) then
+            -- Across one short segment the distance is close enough to
+            -- straight to find the crossing by.
+            local d0 = past(prev);
+            local f = -d0 / (d - d0);
+            return prev[3] + (p[3] - prev[3]) * f;
+        end
+        prev = p;
+    end
+    return nil;
+end
+
+--[[
+* Dashes along the polyline between s0 and s1, each { x0, y0, x1, y1 }.  The
+* gaps grow from 'gap' as needed for the run to start and end on a whole dash:
+* a dashed line that stops in a gap reads as cut short.  Too short a run for
+* two dashes gets one in its middle, and too short for one gets none.
+--]]
+function M.dashes(poly, s0, s1, dash, gap)
+    local out = { };
+    local len = s1 - s0;
+    if (len < dash) then
+        return out;
+    end
+    local n = math.floor((len + gap) / (dash + gap));
+    local pitch = (n > 1) and (len - dash) / (n - 1) or 0;
+    local first = (n > 1) and s0 or s0 + (len - dash) / 2;
+    -- Dashes are asked for in order, so the segment holding each end only
+    -- ever moves forward.
+    local j = 2;
+    local function at(s)
+        while (j < #poly and poly[j][3] < s) do
+            j = j + 1;
+        end
+        local a, b = poly[j - 1], poly[j];
+        local f = (b[3] > a[3]) and (s - a[3]) / (b[3] - a[3]) or 0;
+        return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f;
+    end
+    for k = 0, n - 1 do
+        local x0, y0 = at(first + k * pitch);
+        local x1, y1 = at(first + k * pitch + dash);
+        out[#out + 1] = { x0, y0, x1, y1 };
+    end
+    return out;
+end
+
+--[[
+* The point s along the polyline, measured from its start, held to its ends:
+* where a route's name goes, and where the pad steps to it.
+--]]
+function M.poly_at(poly, s)
+    for j = 2, #poly do
+        local a, b = poly[j - 1], poly[j];
+        if (s <= b[3]) then
+            local f = (b[3] > a[3]) and M.clamp((s - a[3]) / (b[3] - a[3]), 0, 1) or 0;
+            return a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f;
+        end
+    end
+    local last = poly[#poly];
+    return last[1], last[2];
+end
+
+--[[
+* How far (x, y) is from the stretch of the polyline between s0 and s1, the
+* part a route is drawn along: the cursor in the gap it leaves round a marker
+* is on the marker, not the route.  math.huge when the stretch is empty.
+--]]
+function M.poly_dist(poly, x, y, s0, s1)
+    local best = math.huge;
+    for j = 2, #poly do
+        local a, b = poly[j - 1], poly[j];
+        local len = b[3] - a[3];
+        if (len > 0 and b[3] > s0 and a[3] < s1) then
+            -- The segment, trimmed to the stretch where it crosses an end.
+            local f0 = (a[3] < s0) and (s0 - a[3]) / len or 0;
+            local f1 = (b[3] > s1) and (s1 - a[3]) / len or 1;
+            local dx, dy = b[1] - a[1], b[2] - a[2];
+            local px, py = a[1] + dx * f0, a[2] + dy * f0;
+            local ex, ey = dx * (f1 - f0), dy * (f1 - f0);
+            local ee = ex * ex + ey * ey;
+            local t = (ee > 0) and M.clamp(((x - px) * ex + (y - py) * ey) / ee, 0, 1) or 0;
+            local cx, cy = px + ex * t - x, py + ey * t - y;
+            best = math.min(best, cx * cx + cy * cy);
+        end
+    end
+    return math.sqrt(best);
+end
+
 return M;

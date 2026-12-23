@@ -235,8 +235,8 @@ def notice_block(manifest):
     else:
         head = 'These %d files are each an AI upscale' % n
         was, who = 'Each was', 'They are'
-    tail_w = ('; %d is a map UberMap does not draw yet' if w == 1 else
-              '; %d are maps UberMap does not draw yet') % w if w else ''
+    tail_w = ('; %d is a map UberMap had no art for before' if w == 1 else
+              '; %d are maps UberMap had no art for before') % w if w else ''
     prose = (
         head + ' of the game\'s own map, drawn with Grok (xAI) image '
         'generation, enlarged to 2048×2048 with Lanczos where Grok drew it '
