@@ -7,7 +7,8 @@ where the picture is soft.  A map that says so in maps.json takes its fill's
 outline from it where the two agree.  On others the paint has slopes in it,
 or a river the collision doesn't follow, so this is per map.
 
-Read from the game's DATs, no game running.  A zone's file is id zone + 100,
+Read from the game's DATs, no game running.  A zone's file is id zone + 100
+(83635 + zone from zone 256, Adoulin's, on),
 found through VTABLE/FTABLE the way tools/gamemaps.lua finds a map's (CatsEye's
 overlay folder first).  Its collision is the chunk of kind 0x1C, which is
 scrambled; unscrambled it holds a grid of the zone, each cell a list of
@@ -199,11 +200,16 @@ def parse(d):
             'see': np.concatenate(see)}
 
 
+def zone_file(zone):
+    """The file id of a zone's model and collision."""
+    return zone + 100 if zone < 256 else 83635 + zone
+
+
 def zone_mesh(zone, cache=None, files=None):
     """A zone's collision (see parse), or None when the game has none.  Kept as
     <cache>/<zone>.npz, keyed on the DAT's size and time and FORMAT."""
     files = files or Files()
-    rel = files.rel(zone + 100)
+    rel = files.rel(zone_file(zone))
     if rel is None:
         return None
     src = next((os.path.join(r, rel) for r in files.roots if os.path.exists(os.path.join(r, rel))), None)

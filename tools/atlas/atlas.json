@@ -1,0 +1,74 @@
+{
+  "title": "Vana'diel zone atlas",
+  "layers": [
+    {"name": "Present", "points": "present", "anchor": 106},
+    {"name": "Past", "match": "_\\[S\\]$", "like": "Present"},
+    {"name": "Other realms", "zones": [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 45, 132]}
+  ],
+  "connected": true,
+  "regions": [],
+  "add": [14, 15, 29, 30, 31, 36, 45, 71, 132, 157, 158, 179, 242],
+  "drop": [263, 266, 267, 272, 273, 281],
+  "drop_regions": ["ADOULIN_ISLANDS", "EAST_ULBUKA"],
+  "ways": "ways.json",
+  "names": {
+    "13": "Mine Shaft #2716",
+    "14": "Hall of Transference",
+    "15": "Abyssea - Konschtat",
+    "16": "Promyvion - Holla",
+    "18": "Promyvion - Dem",
+    "20": "Promyvion - Mea",
+    "22": "Promyvion - Vahzl",
+    "32": "Sealion's Den",
+    "45": "Abyssea - Tahrongi",
+    "132": "Abyssea - La Theine",
+    "157": "Middle Delkfutt's Tower",
+    "206": "Qu'Bia Arena"
+  },
+  "point_names": {
+    "13": "Mine Shaft 2716",
+    "32": "Sealions Den",
+    "157": "Delkfutt Tower",
+    "158": "Delkfutt Tower",
+    "181": "Celestial Nexus",
+    "184": "Delkfutt Tower",
+    "206": "Qu'Bai Arena",
+    "238": "South Windurst Waters"
+  },
+  "region_of": {
+    "37": "LUMORIA",
+    "230": "SANDORIA",
+    "231": "SANDORIA",
+    "232": "SANDORIA"
+  },
+  "region_names": {
+    "SANDORIA": "San d'Oria",
+    "QUFIMISLAND": "Qufim",
+    "LITELOR": "Li'Telor",
+    "TULIA": "Tu'Lia",
+    "TAVNAZIA": "Tavnazian Archipelago",
+    "TAVNAZIAN_MARQ": "Tavnazian Archipelago",
+    "ARRAPAGO": "Arrapago Islands",
+    "ALZADAAL": "Ruins of Alzadaal",
+    "HALVUNG": "Halvung Territory",
+    "MAMOOL_JA_SAVAGE": "Mamool Ja Savagelands",
+    "RONFAURE_FRONT": "The Ronfaure Front",
+    "NORVALLEN_FRONT": "The Norvallen Front",
+    "GUSTABERG_FRONT": "The Gustaberg Front",
+    "DERFLAND_FRONT": "The Derfland Front",
+    "SARUTA_FRONT": "The Sarutabaruta Front",
+    "ARAGONEAU_FRONT": "The Aragoneu Front",
+    "FAUREGANDI_FRONT": "The Fauregandi Front",
+    "VALDEAUNIA_FRONT": "The Valdeaunia Front"
+  },
+  "art": {
+    "191_1": "assets/zones/191_0.png"
+  },
+  "skip": ["147_16", "171_0"],
+  "map_names": {"71_1": "The Colosseum", "71_2": "The Pit"},
+  "overview": {},
+  "slack": {},
+  "ignore": [],
+  "unpin": [],
+  "solve": {}
+}

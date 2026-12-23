@@ -1,0 +1,57 @@
+:root{color-scheme:light dark;--bg:light-dark(#bfe3ee,#0d1c24);--ink:light-dark(#13242e,#e6eef0);
+--land:light-dark(#fbfbf2,#10232c);--brown:light-dark(#a8551b,#e39a62);--magenta:light-dark(#d6127e,#ff5aa8);
+--rule:light-dark(#c9c9b4,#2a4350);--grey:light-dark(#6d7b82,#9fb0b8)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:flex;background:var(--bg);color:var(--ink);font:400 16px/1.4 Overpass,sans-serif;overflow:hidden}
+#stage{position:relative;flex:1;overflow:hidden;background:var(--bg)}
+#map{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#panel{width:360px;flex:none;display:flex;flex-direction:column;background:var(--land);border-left:2px solid var(--brown);overflow:hidden}
+#panel-body{overflow:auto;padding:16px 18px 24px;flex:1}
+#panel-toggle{display:none}
+h1,h2{font-family:Overpass,sans-serif;font-weight:800;margin:0}
+h1{font-size:32px;line-height:1.05;margin-bottom:12px}
+h2{font-size:20px;line-height:1.1;margin:18px 0 6px;color:var(--brown)}
+p{margin:0 0 10px}
+.meta{color:var(--grey);font-size:14px}
+.note{border:2px solid var(--magenta);padding:8px 10px;margin:0 0 12px}
+button{font:inherit;color:var(--ink);cursor:pointer}
+.btn,.list button,.tabs button{min-height:44px;padding:6px 12px;background:transparent;border:1px solid var(--brown);border-radius:4px;text-align:left}
+.btn:hover,.list button:hover,.tabs button:hover{background:light-dark(#efe9d5,#1a3340)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--land);border-color:var(--ink)}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.list button{width:100%;display:block}
+.list .sub{display:block;font-size:14px;color:var(--grey)}
+.list button:hover .sub{color:var(--ink)}
+.toggle{display:flex;align-items:center;gap:10px;min-height:44px}
+.toggle input{width:22px;height:22px;accent-color:var(--magenta)}
+.back{margin-bottom:12px;width:100%}
+.seg{margin:0 0 12px}
+.seg button{flex:1 1 auto;text-align:center;min-width:44px}
+.lbl{display:block;font-weight:600;margin:12px 0 4px}
+#zone-search{display:block;width:100%;height:44px;padding:6px 12px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--brown);border-radius:4px;margin-bottom:6px}
+.region{margin:10px 0 0}
+.region summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;cursor:pointer;font-weight:800;font-size:20px;line-height:1.1;color:var(--brown)}
+.region summary .sub{font-size:14px;font-weight:400;color:var(--grey)}
+.region .list{margin:0 0 6px}
+:focus-visible{outline:3px solid var(--magenta);outline-offset:2px}
+#compass{position:absolute;right:12px;top:12px;width:56px;height:56px;padding:0;border:0;border-radius:50%;background:transparent}
+.c-ring{fill:var(--land);stroke:var(--brown);stroke-width:2}
+.c-north{fill:var(--magenta)}
+.c-south{fill:var(--ink);opacity:.55}
+.c-n{font:800 11px Overpass,sans-serif;fill:var(--land)}
+#compass-rose{transition:none}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--land);padding:4px 8px;font-size:14px;border-radius:3px;white-space:nowrap;z-index:3}
+#loading{position:absolute;left:12px;bottom:12px;background:var(--land);border:1px solid var(--brown);padding:8px 12px;font-size:14px;z-index:2}
+#message{position:absolute;left:50%;top:40%;transform:translateX(-50%);max-width:80%;background:var(--land);border:2px solid var(--magenta);padding:14px 18px;margin:0;z-index:4}
+@media (max-width:699px){
+  body{flex-direction:column}
+  #panel{width:100%;max-height:46vh;border-left:0;border-top:2px solid var(--brown)}
+  #panel.collapsed{max-height:none}
+  #panel.collapsed #panel-body{display:none}
+  #panel-toggle{display:block;min-height:44px;width:100%;border:0;border-bottom:1px solid var(--rule);background:var(--land);text-align:center;font-weight:600}
+  #stage{min-height:140px}
+}

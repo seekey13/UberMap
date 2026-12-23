@@ -50,3 +50,6 @@ tools/upscale/.venv/
 
 # Claude Code: worktrees and local settings
 .claude/
+
+# tools/atlas: the built site (data, pictures) and its caches
+tools/atlas/build/
