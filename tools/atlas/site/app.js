@@ -83,10 +83,12 @@
   function pixelToZone(sh) {
     return p2zCache[sh.key] || (p2zCache[sh.key] = [1 / sh.ppy, 0, 0, -1 / sh.ppy, sh.x0, sh.z0]);
   }
-  // zone -> world: R(theta) * (p - c) + c + t   (poses never change, so keep the matrix)
+  // zone -> world: k R(theta) * (p - c) + c + t   (poses never change, so keep the matrix)
+  // k: the world map draws some lands bigger than others, so each land has a scale of its own
+  function zoneScale(z) { return z.pose.s || 1; }
   function zoneToWorld(z) {
     if (zmCache[z.id]) return zmCache[z.id];
-    const p = z.pose, c = Math.cos(p.theta), s = Math.sin(p.theta);
+    const p = z.pose, k = zoneScale(z), c = k * Math.cos(p.theta), s = k * Math.sin(p.theta);
     return (zmCache[z.id] = [c, s, -s, c,
       p.cx + p.tx - (c * p.cx - s * p.cz),
       p.cz + p.tz - (s * p.cx + c * p.cz)]);
@@ -104,7 +106,7 @@
     return [view.x + c * a + s * b, view.z - s * a + c * b];
   }
   function worldToZoneXY(z, X, Z) { // inverse of zoneToWorld
-    const p = z.pose, c = Math.cos(p.theta), s = Math.sin(p.theta);
+    const p = z.pose, k = zoneScale(z), c = Math.cos(p.theta) / k, s = Math.sin(p.theta) / k;
     const dx = X - p.cx - p.tx, dz = Z - p.cz - p.tz;
     return [c * dx + s * dz + p.cx, -s * dx + c * dz + p.cz];
   }
@@ -194,7 +196,7 @@
     if (boxCache[sh.key]) return boxCache[sh.key];
     const m = zoneToWorld(z);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const set of [sh.core, sh.land]) for (const r of set || []) for (const q of r) {
+    for (const set of [sh.core, LD[z.layer].world ? null : sh.land]) for (const r of set || []) for (const q of r) {
       const p = apply(m, q[0], q[1]);
       x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
     }
@@ -404,6 +406,23 @@
       .slice(0, extra).forEach((k) => { delete fullE[k]; });
   }
 
+  // the painted map of the world a layer's zones lie on: { img, x0, z0, w, h }, its top left corner and size in yalms
+  const worldE = {};
+  function worldEntry(L) {
+    if (!L.world) return null;
+    return worldE[L.id] || (worldE[L.id] = loadImg({ st: 0 }, L.world.img, requestDraw));
+  }
+  function drawWorld(L, base) {
+    const e = worldEntry(L), w = L.world;
+    if (!w) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = css('--page');
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (e.st !== 1) return;
+    setT(mul(base, [1, 0, 0, -1, w.x0, w.z0]));
+    ctx.drawImage(e.img, 0, 0, w.w, w.h);
+  }
+
   // ---------- draw ----------
   let drawQueued = false;
   function requestDraw() {
@@ -437,7 +456,7 @@
       if (fe) fe.last = frame;
       const th = te && te.st === 1 ? te : null;
       const tw = th ? th.w : Math.min(512, sh.w);
-      const big = !sh.thumb || whole || sh.w / sh.ppy * view.s * dpr > FULL_RATIO * tw;
+      const big = !sh.thumb || whole || sh.w / sh.ppy * zoneScale(z) * view.s * dpr > FULL_RATIO * tw;
       if (big && !fe) want.push({ sh, pri: whole ? 0 : 1 });
       const full = fe && fe.st === 1 && (big || !th) ? fe.img : null;
       into.push({ z, sh, zm: mul(base, zoneToWorld(z)), full, th });
@@ -467,6 +486,7 @@
     const order = L.order;
     const focus = state.focus;
     const { patch, open } = planSheets(order, base);
+    drawWorld(L, base);
 
     // The matrix handed to setTransform for a sheet: device <- screen <- world <- zone <- pixel.
     function sheetPass(it, cropped) {
@@ -489,20 +509,29 @@
     // The patchwork: every coast, then every land over them, so lands that touch join into one
     // with a single shore; then the drawn ground of each map. No page, no sea.
     function patchPass(items) {
-      const lands = items.filter((it) => it.sh.landPath);
+      // on a world map, that map is the land and shore
+      const lands = L.world ? [] : items.filter((it) => it.sh.landPath);
       if (lands.length) {
         ctx.strokeStyle = css('--coast'); ctx.fillStyle = css('--parchment'); ctx.lineJoin = 'round';
         ctx.lineWidth = 2 * Math.min(2, Math.max(1, view.s * 12)) / view.s;
         for (const it of lands) { setT(it.zm); ctx.stroke(it.sh.landPath); }
         for (const it of lands) { setT(it.zm); ctx.fill(it.sh.landPath, 'evenodd'); }
       }
-      for (const it of items) sheetPass(it, true);
+      for (const it of items) {
+        if (L.world && it.sh.corePath) { // a thin dark edge lifts the ground off the painted land
+          setT(it.zm);
+          ctx.strokeStyle = css('--coast'); ctx.lineJoin = 'round';
+          ctx.lineWidth = Math.min(3, Math.max(0.8, view.s * 10)) / (view.s * zoneScale(it.z));
+          ctx.stroke(it.sh.corePath);
+        }
+        sheetPass(it, true);
+      }
     }
     // dims all that is drawn so far; over the finished picture, so overlaps never show through
     function veil(a) {
       if (!(a > 0)) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = a; ctx.fillStyle = css('--bg');
+      ctx.globalAlpha = a; ctx.fillStyle = css(L.world ? '--page' : '--bg');
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.globalAlpha = 1;
     }
@@ -525,10 +554,11 @@
 
     // outlines in zone space (line width in css px / scale)
     function strokePolys(zm, polys, color, px) {
+      const k = Math.hypot(zm[0], zm[1]) / dpr; // css px a zone yalm
       ctx.save();
       setT(zm);
       ctx.strokeStyle = color;
-      ctx.lineWidth = px / view.s;
+      ctx.lineWidth = px / k;
       ctx.lineJoin = 'round';
       pathPolys(polys);
       ctx.stroke();
@@ -539,7 +569,7 @@
     }
     if (state.hoverZone != null && state.hoverZone !== focus) {
       const z = zoneById[state.hoverZone], zm = mul(base, zoneToWorld(z));
-      for (const sh of shownSheets(z)) strokePolys(zm, polysFor(sh, ['land', 'core', 'clip']), css('--magenta'), 2);
+      for (const sh of shownSheets(z)) strokePolys(zm, polysFor(sh, L.world ? ['core', 'clip'] : ['land', 'core', 'clip']), css('--magenta'), 2);
     }
 
     // screen-space overlays
@@ -605,7 +635,7 @@
   }
   // markers shrink in the patchwork, where they're many and close together
   function markScale() { return Math.max(0.55, Math.min(1, Math.sqrt(view.s / 0.6))); }
-  function lineLen(l) { return Math.max(l.width * view.s, 10 * markScale()); }
+  function lineLen(l) { return Math.max(l.width * zoneScale(zoneById[l.zone]) * view.s, 10 * markScale()); }
 
   function drawLine(l, magenta, grey, land) {
     const w0 = lineWorld(l), d = lineWorldDir(l);
@@ -744,7 +774,7 @@
     for (const z of byKind) {
       if (z.id === state.focus || skip.has(z.id)) continue;
       const e = z.extent;
-      const diag = Math.hypot(e[2] - e[0], e[3] - e[1]) * view.s;
+      const diag = Math.hypot(e[2] - e[0], e[3] - e[1]) * zoneScale(z) * view.s;
       if (diag < 40) continue;
       const px = Math.max(12, Math.min(26, diag * 0.06));
       const w = zoneWorldPt(z, z.center[0], z.center[1]);
@@ -795,8 +825,9 @@
         if (inRings(q[0], q[1], sh.source === 'mesh' ? polysFor(sh, ['clip']) : [sheetCornersZone(sh)])) return z;
       }
     }
-    // drawn ground first, then the rough outline around it (a corridor is thin to hit), then bare land
-    for (const name of ['core', 'clip', 'land']) {
+    // drawn ground first, then the rough outline around it (a corridor is thin to hit), then bare
+    // land where the maps draw it themselves
+    for (const name of cur().world ? ['core', 'clip'] : ['core', 'clip', 'land']) {
       for (let i = order.length - 1; i >= 0; i--) {
         const z = order[i];
         if (z.id === state.focus) continue;
@@ -910,7 +941,7 @@
     atlas.outside = atlas.outside || {};
     atlas.layers = Array.isArray(atlas.layers) && atlas.layers.length ? atlas.layers : [{ id: '_', name: '' }];
     for (const l of atlas.layers) {
-      LD[l.id] = { id: l.id, name: l.name, zones: [], order: [], lines: [], conns: [], ends: [], links: [], regions: [] };
+      LD[l.id] = { id: l.id, name: l.name, world: l.world || null, zones: [], order: [], lines: [], conns: [], ends: [], links: [], regions: [] };
     }
     const first = atlas.layers[0].id;
     for (const z of atlas.zones) {
@@ -930,7 +961,7 @@
           .sort((a, b) => (KIND_RANK[a.kind] - KIND_RANK[b.kind]) || a.name.localeCompare(b.name));
         if (!zs.length) continue;
         const cs = zs.map((z) => zoneWorldPt(z, z.center[0], z.center[1]));
-        const ds = zs.map((z) => Math.hypot(z.extent[2] - z.extent[0], z.extent[3] - z.extent[1])).sort((a, b) => a - b);
+        const ds = zs.map((z) => zoneScale(z) * Math.hypot(z.extent[2] - z.extent[0], z.extent[3] - z.extent[1])).sort((a, b) => a - b);
         L.regions.push({
           name, zones: zs, med: ds[Math.floor(ds.length / 2)],
           cx: cs.reduce((t, c) => t + c[0], 0) / cs.length, cz: cs.reduce((t, c) => t + c[1], 0) / cs.length
@@ -990,12 +1021,10 @@
   function exitSub(l) {
     if (l.conn != null) {
       const c = atlas.connections[l.conn];
-      if (c) return joins(c) ? 'joins' : c.loose ? 'assumed travel (another room)'
-        : 'assumed travel ' + Math.round(c.gap) + ' yalms';
+      if (c) return c.loose ? 'through another room' : 'leads there and back';
     }
     return zoneById[l.to] ? 'one way' : 'outside the atlas';
   }
-  function joins(c) { return c.gap <= c.slack + 1; }
   // what build.py's checks found for a sheet (see check_text there)
   function checkText(c) {
     if (!c) return '';
@@ -1066,7 +1095,7 @@
     ov.root = h('div', null,
       h('h1', null, atlas.title),
       layered ? ov.layers : null,
-      h('p', null, 'Each map is cropped to its walls or its coast. Click one to turn to it and see it whole. Zoom in, or open a map, to click its zone lines, ships and airships and go where they lead.'),
+      ov.intro = h('p', null, ''),
       h('label', { class: 'lbl', for: 'zone-search' }, 'Find a zone'),
       ov.input,
       toggle('t-links', 'Show links between zone lines', 'links'),
@@ -1078,9 +1107,12 @@
     const L = cur();
     for (const id in ov.layerBtns) ov.layerBtns[id].setAttribute('aria-pressed', String(id === state.layer));
     for (const k in ov.inputs) ov.inputs[k].checked = state[k];
-    const conns = L.conns, assumed = conns.filter((c) => !joins(c)).length;
-    ov.counts.textContent = L.zones.length + ' zones, ' + conns.length + ' connections, ' +
-      assumed + ' of them assumed travel' + (L.links.length ? ', ' + L.links.length + ' other ways' : '') +
+    const conns = L.conns;
+    ov.intro.textContent = (L.world
+      ? 'Every zone, cropped to its walls, where it lies on the map of Vana\u2019diel. '
+      : 'Realms the map of Vana\u2019diel does not show, each cropped to its shape. ') +
+      'Click one to turn to it and see its map whole. Zoom in, or open a map, to click its zone lines, ships and airships and go where they lead.';
+    ov.counts.textContent = L.zones.length + ' zones, ' + conns.length + ' connections' + (L.links.length ? ', ' + L.links.length + ' other ways' : '') +
       (atlas.built ? ' (built ' + atlas.built + ')' : '') + '.';
     renderList();
   }

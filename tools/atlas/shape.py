@@ -61,6 +61,7 @@ def big_only(m,a):
 def bigclose(m,R):
     q=cv2.resize(m,(N//4,N//4),interpolation=cv2.INTER_AREA);q=cv2.resize(m*255,(N//4,N//4),interpolation=cv2.INTER_AREA);q=U(q>20)
     return U(cv2.resize(clo(q,R//4)*255,(N,N),interpolation=cv2.INTER_LINEAR)>127)
+SEA={}
 def shape(k):
     z,s=SH[k];kind='dungeon' if k in AS_DUNGEON else 'field' if k in AS_FIELD else z['kind']
     im,al=load(k)
@@ -82,6 +83,7 @@ def shape(k):
         sea=big_only(opn(clo(blue,6),5),2500)
         wet=band.sum()>3500
         if not wet:sea[:]=0
+        SEA[k]=(sea|band) if wet else sea
         if k in SOLID:
             g=fill(clo((sea|core|lake|line)&near|sea,5));g=big_only(opn(g,4),900);return g,None,im
         col=opn(core|lake,2)&(1-sea)

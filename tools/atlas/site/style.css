@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#bfe3ee,#0d1c24);--ink:light-dark(#13242e,#e6eef0);
 --land:light-dark(#fbfbf2,#10232c);--brown:light-dark(#a8551b,#e39a62);--magenta:light-dark(#d6127e,#ff5aa8);
 --rule:light-dark(#c9c9b4,#2a4350);--grey:light-dark(#6d7b82,#9fb0b8);
---parchment:#e8cd8c;--coast:#a07a3c}
+--parchment:#e8cd8c;--coast:#7d5420;--page:light-dark(#e6c78a,#0d1c24)}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
