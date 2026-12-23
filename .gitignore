@@ -50,3 +50,6 @@ tools/upscale/.venv/
 
 # Claude Code: worktrees and local settings
 .claude/
+
+# tools/world: the patchwork, the scale check and their caches
+tools/world/build/
